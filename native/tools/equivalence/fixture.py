@@ -703,7 +703,7 @@ def slow_steps():
 # left in NV_DO (cat an answer, sleep past the 0.5 s limit, exit nonzero, die by a signal); the fake logs
 # its arguments and refuses any but the collectors' query.
 NV_BIN, NV_DO, NV_OUT, NV_CALLS = "/usr/bin/nvidia-smi", f"{HOST}/nvidia/do", f"{HOST}/nvidia/out", "/tmp/nvidia-calls"
-NV_ARGS = "--query-gpu=uuid,utilization.gpu,clocks.current.graphics,clocks.max.graphics --format=csv,noheader,nounits"
+NV_ARGS = "--query-gpu=uuid,utilization.gpu,clocks.current.graphics,clocks.max.graphics,power.draw,power.limit --format=csv,noheader,nounits"
 NV_FAKE = f"""#!/bin/sh
 echo "$*" >> {NV_CALLS}
 [ "$*" = "{NV_ARGS}" ] || exit 9
@@ -747,7 +747,7 @@ def calls(n):
         [f"nvidia-smi run with {x!r}" for x in wrong[:2]]
 
 
-TWO_GPUS = "GPU-bbbb-2, 37, 1410, 1980\nGPU-aaaa-1, 12.25, 210.5, 1980\n"
+TWO_GPUS = "GPU-bbbb-2, 37, 1410, 1980, 95.5, 250.00\nGPU-aaaa-1, 12.25, 210.5, 1980, 17.854, 170.00\n"
 
 
 def nvidia_tree():
@@ -765,7 +765,7 @@ def nvidia_steps():
         os.remove(NV_BIN)
 
     def restored():
-        nv_fake("GPU-aaaa-1, 50, 900, 1980\n")
+        nv_fake("GPU-aaaa-1, 50, 900, 1980, 40, 170\n")
 
     def killed():  # also: the query past the limit was killed and reaped
         problems = leftovers()
@@ -773,25 +773,26 @@ def nvidia_steps():
         return problems
 
     def checked():  # 23 steps before this one, 21 of them ran the fake on each side
-        nv("GPU-aaaa-1, 51, 901, 1980\n")
+        nv("GPU-aaaa-1, 51, 901, 1980, 41, 170\n")
         return leftovers() + calls(21)
 
     answers = [  # label, answer; each its own step, 1 s apart
-        ("N/A and not supported", "GPU-aaaa-1, [N/A], [Not Supported], N/A \n"),
-        ("out of range and not numbers", "GPU-aaaa-1, 100.5, -1, nan\nGPU-bbbb-2, 1, 2, 3\n"),
-        ("Python numbers: underscores, exponents, inf", "GPU-aaaa-1, 1_0.05, 1e3, inf\n"),
-        ("quoted fields, CRLF, a space after a number", '"GPU-aaaa-1", "0.0", 300 ,1980\r\nGPU-cccc, 1, 2, 3\r\n'),
-        ("a quoted field over two lines", 'GPU-aaaa-1, "4\n2", 5, 6\n'),
-        ("a NUL in a value", b"GPU-aaaa-1, 1\0, 2, 3\n"),
+        ("N/A and not supported", "GPU-aaaa-1, [N/A], [Not Supported], N/A , Not Supported, [N/A]\n"),
+        ("out of range and not numbers", "GPU-aaaa-1, 100.5, -1, nan, -0.5, nan\nGPU-bbbb-2, 1, 2, 3, 4, 5\n"),
+        ("Python numbers: underscores, exponents, inf", "GPU-aaaa-1, 1_0.05, 1e3, inf, 1_2.5, inf\n"),
+        ("quoted fields, CRLF, a space after a number", '"GPU-aaaa-1", "0.0", 300 ,1980, "12.005" ,250\r\nGPU-cccc, 1, 2, 3, 4, 5\r\n'),
+        ("a quoted field over two lines", 'GPU-aaaa-1, "4\n2", 5, 6, 7, 8\n'),
+        ("a NUL in a value", b"GPU-aaaa-1, 1, 2, 3, 4\0, 5\n"),
         ("no rows: nothing detected", ""),
         ("an empty line", "\n"),
-        ("three fields", "GPU-aaaa-1, 1, 2\n"),
-        ("not a GPU UUID", "gpu-aaaa, 1, 2, 3\n"),
-        ("a quote not closed", 'GPU-aaaa-1, "1, 2, 3\n'),
-        ("not UTF-8", b"GPU-aaaa-1, \xff, 2, 3\n"),
-        ("rows ended by a lone CR", "GPU-bbbb-2, 1, 2, 3\rGPU-aaaa-1, 4, 5, 6\r"),
-        # the Orin's own (JetPack 6, nvidia-l4t-nvml), as it answered on 2026-10-20: no "GPU-", nothing known
-        ("the Orin's nvidia-smi answer", "369b91ab-dfa2-57e2-8bc2-d57b21876a2d, [N/A], [N/A], [N/A]\n"),
+        ("five fields", "GPU-aaaa-1, 1, 2, 3, 4\n"),
+        ("not a GPU UUID", "gpu-aaaa, 1, 2, 3, 4, 5\n"),
+        ("a quote not closed", 'GPU-aaaa-1, "1, 2, 3, 4, 5\n'),
+        ("not UTF-8", b"GPU-aaaa-1, \xff, 2, 3, 4, 5\n"),
+        ("rows ended by a lone CR", "GPU-bbbb-2, 1, 2, 3, 4, 5\rGPU-aaaa-1, 4, 5, 6, 7, 8\r"),
+        # the Orin's own (JetPack 6, nvidia-l4t-nvml), as it answered on 2026-12-10 with power.draw and
+        # power.limit: no "GPU-", nothing known
+        ("the Orin's nvidia-smi answer", "369b91ab-dfa2-57e2-8bc2-d57b21876a2d, [N/A], [N/A], [N/A], [N/A], [N/A]\n"),
     ]
     steps = [("two GPUs: the smallest UUID", None, 10 * S, OK)]
     for i, (label, answer) in enumerate(answers):
@@ -801,7 +802,7 @@ def nvidia_steps():
         ("not UTF-8 on stderr", lambda: nv(TWO_GPUS, f"cat {NV_OUT}; printf '\\377' >&2\n")),
         ("exit 3 after an answer", lambda: nv(TWO_GPUS, f"cat {NV_OUT}; exit 3\n")),
         ("killed by a signal", killed),
-        ("answers again: nothing kept from before", lambda: nv("GPU-aaaa-1, 3, 4, 5\n")),
+        ("answers again: nothing kept from before", lambda: nv("GPU-aaaa-1, 3, 4, 5, 6, 7\n")),
         ("not executable", chmod(0o644)),
         ("removed", removed),
         ("back", restored),

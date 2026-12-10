@@ -156,8 +156,8 @@ instead of being served as new data.
 ```
 
 Covered: every value in `temperature` and `power`, `rpm` and `percent` of every fan, `freq` of every CPU
-(CPU usage has `cpu_sampling`), and the GPU's and NPU's `usage`, `freq` and `max_freq`. A pointer names a position in
-this snapshot only: labels and the order of `fans` and `cpu` can change (the index in `/cpu/1/freq` is the
+(CPU usage has `cpu_sampling`), the GPU's and NPU's `usage`, `freq` and `max_freq`, and the NVIDIA GPU's
+`power` and `power_limit`. A pointer names a position in this snapshot only: labels and the order of `fans` and `cpu` can change (the index in `/cpu/1/freq` is the
 row, not the CPU id). A value left out has no pointer; a `null` value can have one, with `read: null`.
 
 - `read`: when platmon read the value, as offsets from the collection's start (`sample.started_at`): from
@@ -259,7 +259,11 @@ sets neither.
 - The board module is asked first and the DRM class is read where it gave nothing, so a Jetson keeps its
   own numbers and every other host gets what its driver publishes.
 - When no supported DRM reader is available, the optional driver command `nvidia-smi` is queried
-  once per collection for GPU UUID, utilization, current graphics clock and maximum graphics clock.
+  once per collection for GPU UUID, utilization, current graphics clock, maximum graphics clock, power
+  draw and power limit. The NVIDIA entry alone also has `power` (`power.draw`) and `power_limit`
+  (`power.limit`, the software limit the driver enforces), in watts with two decimals. On Ampere and
+  newer GPUs the driver reports `power.draw` averaged over one second; on older GPUs it is the
+  instantaneous reading. GPUs without a power sensor report both as `null` (`not_exposed`).
   It is discovered from PATH or `/usr/lib/wsl/lib/nvidia-smi`; it is not installed by platmon.
   `driver` is `nvidia`. One GPU is chosen by sorted UUID, with UUID and query field identifying each
   sensor's `device_channel` source. Unsupported fields are null (`not_exposed`); invalid numbers

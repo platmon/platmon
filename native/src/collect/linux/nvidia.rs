@@ -13,7 +13,8 @@ use crate::metadata::{clock, source, Group, Slot};
 use crate::pystr::py_space;
 use super::sysfs;
 
-const FIELDS: [&str; 3] = ["utilization.gpu", "clocks.current.graphics", "clocks.max.graphics"];
+const FIELDS: [&str; 5] = ["utilization.gpu", "clocks.current.graphics", "clocks.max.graphics", "power.draw", "power.limit"];
+const KEYS: [&str; 5] = ["usage", "freq", "max_freq", "power", "power_limit"];
 const TIMEOUT: Duration = Duration::from_millis(500);
 const WSL: &str = "/usr/lib/wsl/lib/nvidia-smi";
 const FIELD_LIMIT: usize = 131072; // csv.field_size_limit()
@@ -221,7 +222,7 @@ pub fn sample(path: &str, g: &mut Group) -> Option<Value> {
     let out = out.replace("\r\n", "\n").replace('\r', "\n");
     let rows = match csv_rows(&splitlines(&out)) {
         Ok(rows) if rows.is_empty() => { g.note("nvidia-smi", "not_detected", None); return None; }
-        Ok(rows) if rows.iter().all(|r| r.len() == 4 && uuid_ok(r[0].trim_matches(py_space))) => rows,
+        Ok(rows) if rows.iter().all(|r| r.len() == 1 + FIELDS.len() && uuid_ok(r[0].trim_matches(py_space))) => rows,
         _ => { g.note("nvidia-smi", "invalid_data", Some("malformed query response".into())); return None; }
     };
     let row = rows.iter().min_by(|a, b| a[0].trim_matches(py_space).cmp(b[0].trim_matches(py_space))).unwrap();
@@ -229,22 +230,24 @@ pub fn sample(path: &str, g: &mut Group) -> Option<Value> {
     let mut entry = Value::obj();
     entry.set("driver", "nvidia".into());
     entry.set("provider", "nvidia-smi".into());
-    for ((key, attr), text) in ["usage", "freq", "max_freq"].into_iter().zip(FIELDS).zip(&row[1..]) {
+    for ((key, attr), text) in KEYS.into_iter().zip(FIELDS).zip(&row[1..]) {
+        let watts = key.starts_with("power");
         let mut value = None;
         if matches!(text.trim_matches(py_space), "N/A" | "[N/A]" | "[Not Supported]" | "Not Supported") {
             g.note(attr, "not_exposed", None);
         } else {
             match py_float(text) {
-                Some(v) if v.is_finite() && v >= 0.0 && (key != "usage" || v <= 100.0) && (key == "usage" || hertz(v).is_some()) => value = Some(v),
+                Some(v) if v.is_finite() && v >= 0.0 && match key { "usage" => v <= 100.0, _ if watts => true, _ => hertz(v).is_some() } => value = Some(v),
                 _ => g.note(attr, "invalid_data", None),
             }
         }
         entry.set(key, match value {
             None => Value::Null,
             Some(v) if key == "usage" => g.got(Value::Float(round_to(v, 1))),
+            Some(v) if watts => g.got(Value::Float(round_to(v, 2))),
             Some(v) => g.got(hertz(v).unwrap()),
         });
-        let src = source("nvidia-smi", if key == "usage" { "percent" } else { "hertz" }, "device_channel",
+        let src = source("nvidia-smi", match key { "usage" => "percent", _ if watts => "watt", _ => "hertz" }, "device_channel",
                          vec![("device", uuid.into()), ("channel", attr.into())]);
         g.sensor(Slot::Key(key.into()), Some(src), if value.is_some() { span } else { None });
     }
@@ -315,25 +318,48 @@ mod tests {
         assert_eq!(hertz(f64::MAX), None); // × 10**6 is inf
     }
 
-    #[test]
-    fn a_clock_beyond_2_128_hz_is_null_and_invalid() {
-        let dir = std::env::temp_dir().join(format!("platmon-nvidia-{}", std::process::id()));
+    /// sample() against a fake nvidia-smi that prints `line`.
+    fn answer(name: &str, line: &str) -> (Value, Group) {
+        let dir = std::env::temp_dir().join(format!("platmon-nvidia-{}-{}", name, std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let fake = dir.join("nvidia-smi");
         // written by a child: a write descriptor of this process could be inherited by another test's fork
         // until its exec, and executing the script then fails with ETXTBSY
-        let script = "#!/bin/sh\necho 'GPU-review, 10, 1e40, 1980'\n";
-        let made = Command::new("/bin/sh").args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh", script])
+        let script = format!("#!/bin/sh\necho '{}'\n", line);
+        let made = Command::new("/bin/sh").args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh", &script])
             .arg(&fake).status().unwrap();
         assert!(made.success());
         let mut g = Group::new("gpu", true);
         let entry = sample(fake.to_str().unwrap(), &mut g).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+        (entry, g)
+    }
+
+    #[test]
+    fn a_clock_beyond_2_128_hz_is_null_and_invalid() {
+        let (entry, g) = answer("clock", "GPU-review, 10, 1e40, 1980, 31.456, [N/A]");
         assert_eq!(entry.get("usage"), Some(&Value::Float(10.0)));
         assert_eq!(entry.get("freq"), Some(&Value::Null));
         assert_eq!(entry.get("max_freq"), Some(&Value::Int(1_980_000_000)));
-        assert_eq!(g.issues, [("clocks.current.graphics".to_string(), "invalid_data")]);
-        assert_eq!(g.values, 2);
+        assert_eq!(entry.get("power"), Some(&Value::Float(31.46)));
+        assert_eq!(entry.get("power_limit"), Some(&Value::Null));
+        assert_eq!(g.issues, [("clocks.current.graphics".to_string(), "invalid_data")]); // not_exposed is a reason, not a problem
+        assert!(g.reasons.contains(&"not_exposed"));
+        assert_eq!(g.values, 3);
+    }
+
+    #[test]
+    fn power_draw_and_limit_in_watts() {
+        // the shape of `nvidia-smi --query-gpu=... --format=csv,noheader,nounits` on a desktop GPU
+        let (entry, g) = answer("power", "GPU-5f3c1a2e-0b7d-4e19-9c55-1d2e3f4a5b6c, 3, 210, 2100, 17.85, 170.00");
+        assert_eq!((entry.get("power"), entry.get("power_limit")), (Some(&Value::Float(17.85)), Some(&Value::Float(170.0))));
+        assert!(g.issues.is_empty());
+        assert_eq!(g.values, 5);
+        // a GPU without a power sensor: null with the reason; a negative or non-numeric watt is invalid
+        let (entry, g) = answer("nopower", "GPU-a, 3, 210, 2100, [Not Supported], -5");
+        assert_eq!((entry.get("power"), entry.get("power_limit")), (Some(&Value::Null), Some(&Value::Null)));
+        assert_eq!(entry.get("usage"), Some(&Value::Float(3.0)));
+        assert_eq!((g.issues.as_slice(), g.reasons.as_slice()), (&[("power.limit".to_string(), "invalid_data")][..], &["not_exposed", "invalid_data"][..]));
     }
 
     #[test]
