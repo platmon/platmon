@@ -277,6 +277,8 @@ const clickGroup = prefix => el('history-groups').handlers.click({target: {close
   assert(el('pwr').innerHTML.includes('Sum of rails</span><span><b>3.50 W') && el('pwr').innerHTML.includes('class="bar"'), 'rails summed, fan duty drawn');
   run("renderPower({power: {VDD_IN: 5}, fans: [], power_mode: null})");
   assert(!el('pwr').innerHTML.includes('Sum of rails'), 'one rail is its own total');
+  run("renderPower({power: {VDD_IN: 5.2, VDD_CPU_GPU_CV: 1.4, VDD_SOC: 1.6}, fans: [], power_mode: null})");
+  assert(!el('pwr').innerHTML.includes('Sum of rails') && el('pwr').innerHTML.includes('5.20 W'), 'the input rail already holds the rails it feeds');
   const cpu = run("chartOf('cpu/0/usage', [[1, 2000, 50], [1, 1000, 50]], HIST_LABEL[0])");
   assert(cpu.includes('class="line" d="M0.0,14.0L200.0,14.0"'), 'a percentage on its 0–100 scale: 50 % is mid-height');
   run("renderSystem({...latestStats, model: 'Board X'})");

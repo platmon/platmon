@@ -1029,7 +1029,9 @@ fn body_power(v: &View) -> Vec<String> {
         for (k, p) in power {
             body.push(st.p(&format!("    {}", pad_right(k, name_w)), &["muted"]) + &format!("{:6.2} W", n(p)));
         }
-        if power.len() > 1 {
+        // a Jetson's input rail (VDD_IN, POM_5V_IN on the Nano) already holds the rails it feeds: no sum then (#246)
+        let input = |k: &str| ["VDD_IN", "POM_5V_IN"].iter().any(|r| k == *r || k.starts_with(&format!("{r} (")));
+        if power.len() > 1 && !power.iter().any(|(k, _)| input(k)) {
             body.push(st.p(&format!("    {}", st.rule.repeat(name_w + 8)), &["muted"]));
             body.push(st.p(&format!("    {}", pad_right("sum of rails", name_w)), &["muted"])
                       + &st.p(&format!("{:6.2} W", power.iter().map(|(_, p)| n(p)).sum::<f64>()), &["bold"]));
