@@ -573,8 +573,9 @@ function renderThermal(s) {
 // against the charge that window cost
 function renderPower(s) {
   const rails = Object.entries(s.power);
-  // the last line in bold is the total, as a power meter reads; one rail is its own total
-  const sum = rails.length > 1 ? `<div class="kv sum"><span>Sum of rails</span><span><b>${rails.reduce((a, [, v]) => a + v, 0).toFixed(2)} W</b></span></div>` : '';
+  // the last line in bold is the total, as a power meter reads; one rail is its own total, and a Jetson's
+  // input rail (VDD_IN, POM_5V_IN on the Nano) already holds the rails it feeds: adding them counts it twice (#246)
+  const sum = rails.length > 1 && !rails.some(([k]) => /^(VDD_IN|POM_5V_IN)( \(|$)/.test(k)) ? `<div class="kv sum"><span>Sum of rails</span><span><b>${rails.reduce((a, [, v]) => a + v, 0).toFixed(2)} W</b></span></div>` : '';
   // a fan with a duty gets its bar (grey: a duty has no level), its speed beside it
   const fan = f => f.percent !== null ? meter('Fan ' + esc(f.name), [f.rpm !== null && f.rpm + ' rpm', f.percent + ' %'].filter(Boolean).join(' · '), f.percent, null)
     : kv('Fan ' + esc(f.name), f.rpm !== null ? f.rpm + ' rpm' : 'n/a');

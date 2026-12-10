@@ -488,6 +488,8 @@ def test_power_sums_the_rails_and_draws_the_fans():
     assert re.search(r"pwmfan +31 %", text) and re.search(r"pwm_tach +1741 rpm", text)
     one = "\n".join(plain(screen(FULL, None, 79, 40, Style(), LIVE, "power")))
     assert "sum of rails" not in one  # one rail is its own total
+    jetson = "\n".join(plain(screen(dict(FULL, power={"VDD_IN": 5.2, "VDD_CPU_GPU_CV": 1.4, "VDD_SOC": 1.6}), None, 79, 40, Style(), LIVE, "power")))
+    assert "sum of rails" not in jetson and re.search(r"VDD_IN +5\.20 W", jetson)  # the input holds the rails it feeds (#246)
 
 
 def test_the_offline_banner_wraps_instead_of_losing_the_advice():
