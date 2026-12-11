@@ -1025,16 +1025,28 @@ fn body_power(v: &View) -> Vec<String> {
     let mut body = Vec::new();
     if !power.is_empty() {
         body.push(v.title("POWER RAILS", &mode));
+        // only `input` readings add up (power_scope, docs/reference/api.md): a component rail is inside one; where
+        // no reading's scope is known the rails are summed as before; a server older than power_scope gets a
+        // Jetson's input rail by name (#246)
+        let scope_of = |k: &str| match v.s.get("power_scope") {
+            Some(Value::Obj(m)) => m.iter().find(|(x, _)| x == k).and_then(|(_, v)| match v { Value::Str(x) => Some(x.clone()), _ => None }),
+            _ => ["VDD_IN", "POM_5V_IN"].iter().any(|r| k == *r || k.starts_with(&format!("{r} ("))).then(|| "input".to_string()),
+        };
+        let inputs: Vec<f64> = power.iter().filter(|(k, _)| scope_of(k).as_deref() == Some("input")).map(|(_, p)| n(p)).collect();
+        let known = power.iter().any(|(k, _)| scope_of(k).is_some());
+        let total = match () {
+            _ if power.len() < 2 => None,
+            _ if !inputs.is_empty() => Some(("total input", inputs.iter().sum::<f64>())),
+            _ if known => None,
+            _ => Some(("sum of rails", power.iter().map(|(_, p)| n(p)).sum::<f64>())),
+        };
         let name_w = power.iter().map(|(k, _)| k.chars().count()).chain(["sum of rails".len()]).max().unwrap() + 2;
         for (k, p) in power {
             body.push(st.p(&format!("    {}", pad_right(k, name_w)), &["muted"]) + &format!("{:6.2} W", n(p)));
         }
-        // a Jetson's input rail (VDD_IN, POM_5V_IN on the Nano) already holds the rails it feeds: no sum then (#246)
-        let input = |k: &str| ["VDD_IN", "POM_5V_IN"].iter().any(|r| k == *r || k.starts_with(&format!("{r} (")));
-        if power.len() > 1 && !power.iter().any(|(k, _)| input(k)) {
+        if let Some((label, watts)) = total {
             body.push(st.p(&format!("    {}", st.rule.repeat(name_w + 8)), &["muted"]));
-            body.push(st.p(&format!("    {}", pad_right("sum of rails", name_w)), &["muted"])
-                      + &st.p(&format!("{:6.2} W", power.iter().map(|(_, p)| n(p)).sum::<f64>()), &["bold"]));
+            body.push(st.p(&format!("    {}", pad_right(label, name_w)), &["muted"]) + &st.p(&format!("{:6.2} W", watts), &["bold"]));
         }
     }
     if !fans.is_empty() {

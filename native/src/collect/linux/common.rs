@@ -41,12 +41,36 @@ pub fn next_fan_id() -> u64 {
 
 type Where = Vec<(&'static str, Value)>;
 
+/// A power reading whose coverage is known: (key in `power`, scope, the hwmon chip it came from).
+pub type Scoped = Vec<(String, &'static str, String)>;
+
+/// What an INA3221 channel label covers, on the boards it was checked on (docs/reference/api.md, Power
+/// scope): the Orin Nano / NX and Xavier NX module input and the rails it feeds. Any other label: unknown.
+fn ina3221_scope(label: &str) -> Option<&'static str> {
+    match label {
+        "VDD_IN" => Some("input"),
+        "VDD_CPU_GPU_CV" | "VDD_SOC" => Some("component"),
+        _ => None,
+    }
+}
+
+/// power_scope (every key of `power`: its scope or null) and power_parent (a component rail: the input
+/// rail of the same chip, where that chip has one).
+pub fn power_scopes(power: &[(String, Value)], scoped: &Scoped) -> (Value, Value) {
+    let of = |k: &str| scoped.iter().find(|(x, _, _)| x == k);
+    let scope = power.iter().map(|(k, _)| (k.clone(), of(k).map_or(Value::Null, |(_, sc, _)| (*sc).into()))).collect();
+    let parent = scoped.iter().filter(|(_, sc, _)| *sc == "component").filter_map(|(k, _, d)| {
+        scoped.iter().find(|(_, sc, d2)| *sc == "input" && d2 == d).map(|(input, _, _)| (k.clone(), input.clone().into()))
+    }).collect();
+    (Value::Obj(scope), Value::Obj(parent))
+}
+
 /// Temps, power and fans from every hwmon chip, in one pass (common.hwmon_sensors).
 pub fn hwmon_sensors(skip: &[String], skip_devices: &[String], g: &mut Groups)
-    -> (Vec<(String, Value)>, Vec<(String, Value)>, Vec<Fan>) {
+    -> (Vec<(String, Value)>, Vec<(String, Value)>, Vec<Fan>, Scoped) {
     let root = "/sys/class/hwmon";
     let sysroot = "/sys";
-    let (mut temps, mut power, mut fans) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut temps, mut power, mut fans, mut scoped) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let track = g.temperature.trace;
     let chips = hwmon_chips(root, &mut [&mut g.temperature, &mut g.power, &mut g.fans]);
     let ids = if track { sysfs::chip_identities(&chips, sysroot) } else { Vec::new() };
@@ -108,7 +132,10 @@ pub fn hwmon_sensors(skip: &[String], skip_devices: &[String], g: &mut Groups)
             let mv = g.power.read_int(&format!("{}/in{}_input", d, n), &format!("{}.in{}", dev, n), Some(d));
             let span_v = g.power.span;
             if let (Some(ma), Some(mv)) = (ma, mv) {
-                let key = unique_key(&power, lbl, d);
+                let key = unique_key(&power, lbl.clone(), d);
+                if let Some(sc) = ina3221_scope(&lbl).filter(|_| chip.as_str() == "ina3221") {
+                    scoped.push((key.clone(), sc, d.clone()));
+                }
                 let v = g.power.got(round_to((mv * ma) as f64 / 1e6, 2));
                 set(&mut power, key.clone(), v.into());
                 let span = match (span_a, span_v) { (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))), _ => None };
@@ -143,7 +170,7 @@ pub fn hwmon_sensors(skip: &[String], skip_devices: &[String], g: &mut Groups)
             add_fan(g, chip.clone(), 1, None, None, &format!("{}/pwm1", d));
         }
     }
-    (temps, power, fans)
+    (temps, power, fans, scoped)
 }
 
 /// Zone temps, the zone types their hwmon twins may be named after, and the zones' resolved paths.
@@ -284,7 +311,8 @@ pub fn collect(cpu: &mut CpuCounters, g: &mut Groups, req: &mut Required) -> Res
         }
     }
     let (mut temps, zone_types, zone_paths) = thermal_zones(&mut g.temperature);
-    let (hw_temps, power, fans) = hwmon_sensors(&zone_types, &zone_paths, g);
+    let (hw_temps, power, fans, scoped) = hwmon_sensors(&zone_types, &zone_paths, g);
+    let (power_scope, power_parent) = power_scopes(&power, &scoped);
     for (k, v) in hw_temps {
         set(&mut temps, k, v);
     }
@@ -326,6 +354,8 @@ pub fn collect(cpu: &mut CpuCounters, g: &mut Groups, req: &mut Required) -> Res
     s.set("disk", dv);
     s.set("temperature", Value::Obj(temps));
     s.set("power", Value::Obj(power));
+    s.set("power_scope", power_scope);
+    s.set("power_parent", power_parent);
     Ok((s, fans))
 }
 
@@ -350,7 +380,7 @@ mod tests {
     /// hwmon_sensors as (temps, power, fans) JSON and the groups.
     fn sensors(skip: &[&str], skip_devices: &[&str]) -> Read {
         let mut g = Groups::new(false);
-        let (t, p, f) = hwmon_sensors(&skip.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        let (t, p, f, _) = hwmon_sensors(&skip.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
                                       &skip_devices.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &mut g);
         (Value::Obj(t).to_string(false), Value::Obj(p).to_string(false), fans_json(&f), g)
     }
@@ -768,6 +798,34 @@ mod tests {
     }
 
     #[test]
+    fn power_scope_of_jetson_rails_and_nothing_guessed() {
+        let root = Root::new(0);
+        let v = |n: &str| (format!("in{}_input", n), format!("curr{}_input", n));
+        let chip = |name: &'static str, labels: &[&'static str]| -> Vec<(String, String)> {
+            let mut files = vec![("name".to_string(), name.to_string())];
+            for (i, l) in labels.iter().enumerate() {
+                let (vin, cur) = v(&(i + 1).to_string());
+                files.extend([(format!("in{}_label", i + 1), l.to_string()), (vin, "5000".into()), (cur, "1000".into())]);
+            }
+            files
+        };
+        let chips = [chip("ina3221", &["VDD_IN", "VDD_CPU_GPU_CV", "VDD_SOC"]), chip("ina3221", &["VDD_IN", "VDD_SOC"]),
+                     chip("ina3221", &["VDD_GPU_SOC", "VDD_CPU_CV"]), chip("ina219", &["VDD_IN"])];
+        let borrowed: Vec<Vec<(&str, &str)>> = chips.iter().map(|c| c.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect()).collect();
+        let refs: Vec<&[(&str, &str)]> = borrowed.iter().map(|c| c.as_slice()).collect();
+        hwmon(&root, &refs);
+        let mut g = Groups::new(false);
+        let (_, power, _, scoped) = hwmon_sensors(&[], &[], &mut g);
+        let (scope, parent) = power_scopes(&power, &scoped);
+        assert_eq!(scope.to_string(false), concat!(r#"{"VDD_IN":"input","VDD_CPU_GPU_CV":"component","VDD_SOC":"component","#,
+            r#""VDD_IN (hwmon1)":"input","VDD_SOC (hwmon1)":"component","VDD_GPU_SOC":null,"VDD_CPU_CV":null,"VDD_IN (hwmon3)":null}"#));
+        // each component to the input of its own chip
+        assert_eq!(parent.to_string(false), r#"{"VDD_CPU_GPU_CV":"VDD_IN","VDD_SOC":"VDD_IN","VDD_SOC (hwmon1)":"VDD_IN (hwmon1)"}"#);
+        // no hwmon power at all: two empty tables
+        assert_eq!(power_scopes(&[], &vec![]).0.to_string(false), "{}");
+    }
+
+    #[test]
     fn unreadable_rail_label_is_reported() {
         let root = Root::new(0); // channel 3 has no label: a sum channel, skipped
         hwmon(&root, &[&[("name", "ina3221"), ("in1_label", "VDD_IN"), ("in1_input", "5000"), ("curr1_input", "1000"), ("in2_label", "VDD_SOC"),
@@ -856,7 +914,7 @@ mod tests {
 
     fn traced_sensors() -> (Vec<(String, Value)>, Vec<(String, Value)>, Vec<Fan>, Groups) {
         let mut g = traced();
-        let (t, p, f) = hwmon_sensors(&[], &[], &mut g);
+        let (t, p, f, _) = hwmon_sensors(&[], &[], &mut g);
         (t, p, f, g)
     }
 

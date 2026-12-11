@@ -303,6 +303,29 @@ also reports its clock as `0`. Reading these attributes does not resume it (meas
 stays in D3hot through repeated reads). `[thresholds]` sets no levels for an NPU, so viewers show it
 without warning colors.
 
+### Power scope
+
+`power` names each reading and its watts; `power_scope` says what each reading covers, with the same keys
+(added after 1.11.0: `schema_version` stays 1 and `power` is unchanged):
+
+```json
+"power":        {"VDD_IN": 5.2, "VDD_CPU_GPU_CV": 1.4, "VDD_SOC": 1.6},
+"power_scope":  {"VDD_IN": "input", "VDD_CPU_GPU_CV": "component", "VDD_SOC": "component"},
+"power_parent": {"VDD_CPU_GPU_CV": "VDD_IN", "VDD_SOC": "VDD_IN"}
+```
+
+- `input`: everything the board or module draws. `component`: a rail inside an input, already counted in it.
+  `null`: not known; a scope is never guessed.
+- `power_parent` names, for a component rail, the input reading it is part of (the input of the same
+  INA3221 chip), where there is one.
+- **What a client may add up:** the `input` readings, for the board's total. Never add a component to its
+  input. Where no reading has a scope, the readings are independent only if the board's documentation says so;
+  platmon's web page and terminal client then show their plain sum as before.
+- Known today: the INA3221 channels `VDD_IN` (`input`), `VDD_CPU_GPU_CV` and `VDD_SOC` (`component`), the
+  Jetson Orin Nano / NX and Xavier NX module rails. Every other reading, including the other Jetson modules'
+  rails (AGX Orin, AGX Xavier: no input rail) and hwmon `powerN_input`, is `null` until checked on the board.
+- The Windows build reports no power readings: both tables are empty.
+
 ### Optional metrics
 
 Required for a snapshot: the CPU counters (`/proc/stat`), memory, the root filesystem's disk usage and the
