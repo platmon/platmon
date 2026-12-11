@@ -318,6 +318,8 @@ impl Collector {
         s.set("disk", dv);
         s.set("temperature", Value::Obj(temps));
         s.set("power", Value::obj());
+        s.set("power_scope", Value::obj());
+        s.set("power_parent", Value::obj());
         s.set("fans", Value::Arr(vec![]));
         s.set("npu", Value::Null);
         // after the required data: a failed collection never reaches it

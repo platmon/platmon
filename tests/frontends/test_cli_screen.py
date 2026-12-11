@@ -489,7 +489,16 @@ def test_power_sums_the_rails_and_draws_the_fans():
     one = "\n".join(plain(screen(FULL, None, 79, 40, Style(), LIVE, "power")))
     assert "sum of rails" not in one  # one rail is its own total
     jetson = "\n".join(plain(screen(dict(FULL, power={"VDD_IN": 5.2, "VDD_CPU_GPU_CV": 1.4, "VDD_SOC": 1.6}), None, 79, 40, Style(), LIVE, "power")))
-    assert "sum of rails" not in jetson and re.search(r"VDD_IN +5\.20 W", jetson)  # the input holds the rails it feeds (#246)
+    assert "sum of rails" not in jetson and re.search(r"total input +5\.20 W", jetson)  # an older server: the input by name (#246)
+    scoped = dict(FULL, power={"VDD_IN": 5.2, "VDD_CPU_GPU_CV": 1.4, "VDD_SOC": 1.6},
+                  power_scope={"VDD_IN": "input", "VDD_CPU_GPU_CV": "component", "VDD_SOC": "component"})
+    text = "\n".join(plain(screen(scoped, None, 79, 40, Style(), LIVE, "power")))
+    assert re.search(r"total input +5\.20 W", text) and "sum of rails" not in text  # only input readings add up
+    unknown = dict(rails, power_scope=dict.fromkeys(rails["power"]))
+    assert re.search(r"sum of rails +13\.18 W", "\n".join(plain(screen(unknown, None, 79, 40, Style(), LIVE, "power"))))
+    parts = dict(FULL, power={"VDD_A": 1.0, "VDD_SOC": 2.5}, power_scope={"VDD_A": None, "VDD_SOC": "component"})
+    text = "\n".join(plain(screen(parts, None, 79, 40, Style(), LIVE, "power")))
+    assert "sum of rails" not in text and "total input" not in text  # components without their input: no total
 
 
 def test_the_offline_banner_wraps_instead_of_losing_the_advice():

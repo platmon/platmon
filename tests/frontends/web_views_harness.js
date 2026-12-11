@@ -278,7 +278,14 @@ const clickGroup = prefix => el('history-groups').handlers.click({target: {close
   run("renderPower({power: {VDD_IN: 5}, fans: [], power_mode: null})");
   assert(!el('pwr').innerHTML.includes('Sum of rails'), 'one rail is its own total');
   run("renderPower({power: {VDD_IN: 5.2, VDD_CPU_GPU_CV: 1.4, VDD_SOC: 1.6}, fans: [], power_mode: null})");
-  assert(!el('pwr').innerHTML.includes('Sum of rails') && el('pwr').innerHTML.includes('5.20 W'), 'the input rail already holds the rails it feeds');
+  assert(!el('pwr').innerHTML.includes('Sum of rails') && el('pwr').innerHTML.includes('Total input</span><span><b>5.20 W'),
+    'an older server: the input rail by name, already holding the rails it feeds');
+  run("renderPower({power: {VDD_IN: 5.2, VDD_CPU_GPU_CV: 1.4, VDD_SOC: 1.6}, power_scope: {VDD_IN: 'input', VDD_CPU_GPU_CV: 'component', VDD_SOC: 'component'}, fans: [], power_mode: null})");
+  assert(el('pwr').innerHTML.includes('Total input</span><span><b>5.20 W') && !el('pwr').innerHTML.includes('Sum of rails'), 'only input readings add up');
+  run("renderPower({power: {VDD_A: 1, VDD_B: 2.5}, power_scope: {VDD_A: null, VDD_B: null}, fans: [], power_mode: null})");
+  assert(el('pwr').innerHTML.includes('Sum of rails</span><span><b>3.50 W'), 'no scope known: summed as before');
+  run("renderPower({power: {VDD_A: 1, VDD_SOC: 2.5}, power_scope: {VDD_A: null, VDD_SOC: 'component'}, fans: [], power_mode: null})");
+  assert(!el('pwr').innerHTML.includes('class="kv sum"'), 'components without their input: no total');
   const cpu = run("chartOf('cpu/0/usage', [[1, 2000, 50], [1, 1000, 50]], HIST_LABEL[0])");
   assert(cpu.includes('class="line" d="M0.0,14.0L200.0,14.0"'), 'a percentage on its 0–100 scale: 50 % is mid-height');
   run("renderSystem({...latestStats, model: 'Board X'})");
