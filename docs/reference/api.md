@@ -326,6 +326,32 @@ without warning colors.
   rails (AGX Orin, AGX Xavier: no input rail) and hwmon `powerN_input`, is `null` until checked on the board.
 - The Windows build reports no power readings: both tables are empty.
 
+### Energy
+
+`energy` (from the service; added after 1.11.0, `schema_version` stays 1) carries, for each reading in
+`power`, a running total in joules, with the same keys; the NVIDIA `gpu` entry carries its own as
+`gpu.energy`:
+
+```json
+"energy": {"VDD_IN": {"joules": 812.43, "method": "integrated", "since": 1791345600.0, "covered_s": 178.0, "gaps": 1}}
+```
+
+- `joules`: energy since `since` (wall-clock Unix seconds, for people), three decimals. The energy used
+  between two answers is the difference of their `joules`, with the same `sample.instance_id`; a restart
+  starts every total again.
+- `method`: how the total is made. `integrated`: platmon's own, trapezoids between two consecutive reads of
+  the value (the middle of each read in `sensor_meta`, on the elapsed clock; the collection start where a
+  value has no read). What changes between two collections is not seen, so the precision is that of
+  `interval_ms`: a 1 s interval suits a run of tens of seconds or more, not a burst within one interval.
+  A counter read from the hardware will be `counter`.
+- `covered_s`: the time the total covers. `gaps`: how many times it did not join two reads. A failed or
+  dropped collection, a reading missing from a snapshot, or two reads further apart than
+  `max(3 × interval, 5 s)` is a gap: the total and `covered_s` stay as they were, never bridged by a guess.
+- A reading whose `sensor_meta` source id changes (another sensor under the same name) starts its total
+  again, with a new `since`.
+- Add the totals as `power_scope` says (only `input` readings).
+- Not kept in `/api/history`. The records of `/api/samples` carry it, so each record is a little larger.
+
 ### Optional metrics
 
 Required for a snapshot: the CPU counters (`/proc/stat`), memory, the root filesystem's disk usage and the
