@@ -417,7 +417,7 @@ fn sensor_values(stats: &Value) -> Vec<(String, &Value)> {
         }
     }
     for kind in ["gpu", "npu"] {
-        for field in ["usage", "freq", "max_freq"] {
+        for field in ["usage", "freq", "max_freq", "power", "power_limit"] { // the power fields: the NVIDIA gpu entry only
             if let Some(v) = stats.get(kind).and_then(|g| g.get(field)) {
                 out.push((metadata::pointer(&[kind, field]), v));
             }
@@ -629,6 +629,28 @@ mod tests {
             assert_eq!(meta.get(ptr).is_some(), ok, "{}", ptr);
             assert_eq!((problem.is_none(), oldest.is_some()), (ok, ok), "{}", ptr); // else: from the cycle start
         }
+    }
+
+    #[test]
+    fn the_nvidia_power_readings_have_their_records() {
+        // the collector records /gpu/power and /gpu/power_limit (collect/linux/nvidia.rs): they are sensor values,
+        // so the snapshot keeps its read-based data age and sensor_meta describes them
+        let mut st = json::parse(r#"{"gpu": {"usage": 3.0, "freq": 1, "max_freq": 2, "power": 17.85, "power_limit": 170.0}}"#).unwrap();
+        let span = |a: i64, b: i64| Value::Arr(vec![a.into(), b.into()]);
+        let mut records = Value::obj();
+        for field in ["usage", "freq", "max_freq", "power", "power_limit"] {
+            let mut r = Value::obj();
+            r.set("id", "src1:x".into());
+            r.set("span", span(1_020, 1_021));
+            records.set(&format!("/gpu/{}", field), r);
+        }
+        let mut required = Value::obj();
+        for n in REQUIRED_READS {
+            required.set(n, span(1_100, 1_200));
+        }
+        let (meta, oldest, problem) = check(&mut st, &records, &required, &Value::obj(), true, 1_000, 2_000);
+        assert_eq!((problem, oldest), (None, Some(1_020)));
+        assert!(meta.get("/gpu/power").is_some() && meta.get("/gpu/power_limit").is_some());
     }
 
     #[test]
