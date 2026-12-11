@@ -95,6 +95,8 @@ pub struct Sampler {
     state: Mutex<State>,
     ready: Condvar,
     provenance_problem: Mutex<Option<String>>,
+    /// the power readings' energy totals, carried from one published collection to the next
+    energy: Mutex<crate::energy::Energy>,
     /// the elapsed clock, for what history and replay are given after a publication
     pub clock: Box<dyn Fn() -> i64 + Send + Sync>,
     pub history: Option<Arc<crate::history::History>>,
@@ -112,7 +114,7 @@ impl Sampler {
     pub fn new(interval: f64, stale_after: Option<f64>, instance_id: String, clock_source: &'static str) -> Sampler {
         let stale_after = stale_after.unwrap_or((3.0 * interval).max(5.0));
         Sampler { interval, instance_id, clock_source, stale_ns: seconds_ns(stale_after), state: Mutex::default(),
-                  ready: Condvar::new(), provenance_problem: Mutex::new(None), clock: Box::new(metadata::clock),
+                  ready: Condvar::new(), provenance_problem: Mutex::new(None), energy: Mutex::default(), clock: Box::new(metadata::clock),
                   history: None, replay: None,
                   #[cfg(test)]
                   during_build: Mutex::new(None) }
@@ -156,9 +158,14 @@ impl Sampler {
                 reason = Some("collection_too_slow");
             }
             Ok(col) => {
-                let (stats, meta, oldest) = self.prepare(col, same_clock, started, completed);
+                let (mut stats, meta, oldest) = self.prepare(col, same_clock, started, completed);
+                let gap = seconds_ns((3.0 * self.interval).max(5.0)); // as the history's and the rates' gaps
+                self.energy.lock().unwrap().add(&mut stats, &meta, started, started_at, gap);
                 prepared = Some(Arc::new(self.build(stats, meta, oldest, started_at, completed_at, started, completed)));
             }
+        }
+        if reason.is_some() {
+            self.energy.lock().unwrap().break_all(); // no total across a failed or dropped collection
         }
         let mut st = self.state.lock().unwrap();
         st.collecting_since = None;

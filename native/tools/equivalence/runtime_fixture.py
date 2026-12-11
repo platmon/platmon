@@ -368,7 +368,7 @@ def history_steps():
 
 def replay_steps():
     """Core and slow publications into Replay, read through each side's real /api/samples."""
-    out, t = [setup(slow=[("storage", 30.0), ("wifi", 5.0)], replay=(30.0, 15000))], T0
+    out, t = [setup(slow=[("storage", 30.0), ("wifi", 5.0)], replay=(30.0, 15400))], T0
     for n in range(5):
         out += collection(f"core {n + 1}", t, 20 * MS + n, good(t, n))
         t += S

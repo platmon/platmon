@@ -28,6 +28,7 @@
 mod alloc;
 mod collect;
 mod config;
+mod energy;
 mod harness;
 mod history;
 mod http;
