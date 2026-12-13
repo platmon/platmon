@@ -719,13 +719,26 @@ mod tests {
 
     #[test]
     fn an_ipv6_address_is_served_ipv6_only() {
-        // IPv6 only (IPV6_V6ONLY): IPv4 on the same port stays free for another socket; dual stack would hold it
-        let any = match bind("::", 0) {
-            Ok(l) => l,
-            Err(e) => return eprintln!("no IPv6 here ({}): skipped", e), // a container without IPv6
+        // IPv6 only (IPV6_V6ONLY): IPv4 on the same port stays free for another socket; dual stack would hold it.
+        // Between the two binds a test running beside this one can take the port for IPv4 (an ephemeral port of
+        // its own, which [::] alone does not keep from it): then a fresh port. Dual stack holds every one.
+        const PORTS: u32 = 5;
+        let mut tries = 0;
+        let any = loop {
+            tries += 1;
+            let any = match bind("::", 0) {
+                Ok(l) => l,
+                Err(e) if tries == 1 => return eprintln!("no IPv6 here ({}): skipped", e), // a container without IPv6
+                Err(e) => panic!("IPv6 on a fresh port: {}", e),
+            };
+            let port = any.local_addr().unwrap().port();
+            match bind("0.0.0.0", port) {
+                Ok(_) => break any,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < PORTS => {}
+                Err(e) => panic!("port {} taken for IPv4 too ({}), {} of {} ports", port, e, tries, PORTS),
+            }
         };
         let port = any.local_addr().unwrap().port();
-        assert!(bind("0.0.0.0", port).is_ok(), "port {} taken for IPv4 too", port);
         assert_eq!(shown("::", port), format!("[::]:{}", port));
         drop(any);
         // served over IPv6 loopback, with the Host header bracketed
