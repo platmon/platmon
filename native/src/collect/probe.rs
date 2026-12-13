@@ -50,6 +50,7 @@ impl Probe {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use crate::collect::linux::observe::HeldPort;
 
     fn targets(v: &Value) -> Vec<Value> {
         match v.get("targets") { Some(Value::Arr(t)) => t.clone(), _ => panic!("no targets") }
@@ -61,14 +62,14 @@ mod tests {
 
     #[test]
     fn observation_keeps_a_bounded_failure_window() {
-        // the same port, listening on every other attempt: a connection, then a refusal, 24 times
-        let first = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = first.local_addr().unwrap().port();
-        drop(first);
+        // the same port, listening on every other attempt: a connection, then a refusal, 24 times; held for the
+        // whole test, so between its own listeners no parallel test's socket can take it
+        let held = HeldPort::new();
+        let port = held.port;
         let mut p = Probe::new(vec![("127.0.0.1".into(), port)], 1.0);
         let mut last = Value::Null;
         for n in 1..25 {
-            let listener = (n % 2 == 1).then(|| std::net::TcpListener::bind(("127.0.0.1", port)).unwrap());
+            let listener = (n % 2 == 1).then(|| held.listener());
             let mut g = Group::new("probe", false);
             last = targets(&p.observe(&mut g)).remove(0);
             drop(listener);

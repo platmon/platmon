@@ -76,6 +76,58 @@ pub fn connect_ms(address: &str, port: u16, timeout: f64) -> (Option<f64>, Optio
     }
 }
 
+/// A loopback port (127.0.0.1) the tests keep to themselves: a socket bound to it with SO_REUSEPORT that
+/// never listens, so a connection to the port is refused while no listener() of its own is open. No other
+/// socket can bind the port, wildcard addresses included, and the kernel hands it out neither to bind(0)
+/// nor as a connection's source port. Only another SO_REUSEPORT socket of the same user could share it.
+/// Without it, a port closed again goes back to the OS, and a socket of a parallel test can take it.
+#[cfg(test)]
+pub struct HeldPort {
+    _holder: std::os::fd::OwnedFd,
+    pub port: u16,
+}
+
+#[cfg(test)]
+impl HeldPort {
+    /// A TCP socket with SO_REUSEPORT bound to 127.0.0.1:port, and the port it got.
+    fn socket(port: u16) -> (std::os::fd::OwnedFd, u16) {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        unsafe {
+            let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            assert!(fd >= 0, "socket: {}", std::io::Error::last_os_error());
+            let fd = std::os::fd::OwnedFd::from_raw_fd(fd);
+            let one: libc::c_int = 1;
+            let int = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+            assert_eq!(libc::setsockopt(fd.as_raw_fd(), libc::SOL_SOCKET, libc::SO_REUSEPORT, (&one as *const libc::c_int).cast(), int), 0,
+                       "SO_REUSEPORT: {}", std::io::Error::last_os_error());
+            let mut sa: libc::sockaddr_in = std::mem::zeroed();
+            sa.sin_family = libc::AF_INET as libc::sa_family_t;
+            sa.sin_port = port.to_be();
+            sa.sin_addr.s_addr = u32::from(std::net::Ipv4Addr::LOCALHOST).to_be();
+            let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+            assert_eq!(libc::bind(fd.as_raw_fd(), (&sa as *const libc::sockaddr_in).cast(), len), 0,
+                       "bind 127.0.0.1:{}: {}", port, std::io::Error::last_os_error());
+            let mut len = len;
+            assert_eq!(libc::getsockname(fd.as_raw_fd(), (&mut sa as *mut libc::sockaddr_in).cast(), &mut len), 0);
+            (fd, u16::from_be(sa.sin_port))
+        }
+    }
+
+    /// A port of the OS's choosing, held until the HeldPort is dropped.
+    pub fn new() -> HeldPort {
+        let (holder, port) = HeldPort::socket(0);
+        HeldPort { _holder: holder, port }
+    }
+
+    /// A listener on the held port; once it is dropped, connections are refused again.
+    pub fn listener(&self) -> std::net::TcpListener {
+        use std::os::fd::AsRawFd;
+        let (fd, _) = HeldPort::socket(self.port);
+        assert_eq!(unsafe { libc::listen(fd.as_raw_fd(), 8) }, 0, "listen: {}", std::io::Error::last_os_error());
+        fd.into()
+    }
+}
+
 // tests/collector/test_probe.py's connect_ms tests, ported (docs/development/python-test-port.md).
 #[cfg(test)]
 mod tests {
@@ -90,8 +142,8 @@ mod tests {
 
     #[test]
     fn refused_is_a_failure_not_a_time() {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // closed again
-        assert_eq!(connect_ms("127.0.0.1", port, 2.0), (None, Some("refused")));
+        let held = HeldPort::new(); // bound, never listening: no parallel test's listener can take the port
+        assert_eq!(connect_ms("127.0.0.1", held.port, 2.0), (None, Some("refused")));
     }
 
     #[test]
