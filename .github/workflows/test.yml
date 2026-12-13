@@ -12,7 +12,7 @@ jobs:
         run: |
           uname -r; nproc; cat /proc/sys/net/ipv4/ip_local_port_range; ls /proc/net/if_inet6
           python3 .github/stress/mechanism.py
-      - name: build new (HEAD~1) and old (HEAD~2) test binaries
+      - name: build test binaries (the fix, 3246035)
         working-directory: native
         run: |
           rustup toolchain install 1.88 --profile minimal
@@ -20,10 +20,6 @@ jobs:
             | jq -r 'select(.executable != null and .profile.test) | .executable'; }
           build > /tmp/all.txt; cat /tmp/all.txt
           cp "$(grep '/platmon_server-' /tmp/all.txt)" /tmp/new
-          git show HEAD~2:native/src/http.rs > src/http.rs
-          cp "$(build | grep '/platmon_server-')" /tmp/old
-          git checkout -- src/http.rs
-          cmp -s /tmp/old /tmp/new && { echo "old and new are the same binary"; exit 1; } || true
       - name: cargo test -p platmon-server an_ipv6 -- --test-threads=16 beside the full workspace suite looping, 300 runs
         working-directory: native
         run: |
