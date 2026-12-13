@@ -24,42 +24,15 @@ jobs:
           cp "$(build | grep '/platmon_server-')" /tmp/old
           git checkout -- src/http.rs
           cmp -s /tmp/old /tmp/new && { echo "old and new are the same binary"; exit 1; } || true
-      - name: old and new under IPv4 port churn, 500 runs each
-        run: |
-          T=http::tests::an_ipv6_address_is_served_ipv6_only
-          for n in 1 2 3 4; do python3 .github/stress/churn.py 2000 & done
-          sleep 3
-          for b in old new; do
-            f=0; s=0
-            for i in $(seq 500); do
-              out=$(/tmp/$b --exact $T --nocapture 2>&1) || { f=$((f+1)); echo "$out" | grep -m1 -A1 panicked || true; }
-              if echo "$out" | grep -q skipped; then s=$((s+1)); fi
-            done
-            echo "== $b: $f failed, $s skipped of 500 (churn)"
-          done
-          kill $(jobs -p)
-      - name: whole server suite (--test-threads=16) looped beside the rest of the workspace's tests, 300 runs each of old and new
-        run: |
-          ( while true; do for t in $(cat /tmp/all.txt); do "$t" --test-threads=16 >/dev/null 2>&1; done; done ) &
-          for b in old new; do
-            f=0; r=0
-            for i in $(seq 300); do
-              if ! /tmp/$b --test-threads=16 >/tmp/run.log 2>&1; then
-                f=$((f+1)); grep -E "^test .* FAILED|panicked" /tmp/run.log | head -4
-              fi
-              if grep -q "an_ipv6_address_is_served_ipv6_only ... ok" /tmp/run.log; then r=$((r+1)); fi
-            done
-            echo "== $b: $f of 300 server suite runs failed; an_ipv6 ok in $r"
-          done
-          kill $(jobs -p)
-      - name: cargo test -p platmon-server an_ipv6 -- --test-threads=16, 100 runs
+      - name: cargo test -p platmon-server an_ipv6 -- --test-threads=16 beside the full workspace suite looping, 300 runs
         working-directory: native
         run: |
-          for i in $(seq 100); do
+          ( while true; do for t in $(cat /tmp/all.txt); do "$t" --test-threads=16 >/dev/null 2>&1; done; done ) &
+          for i in $(seq 300); do
             cargo +1.88 test -q --release --locked --no-default-features -p platmon-server an_ipv6 -- --test-threads=16 --nocapture >/tmp/one.log 2>&1 || { cat /tmp/one.log; exit 1; }
             if grep -q skipped /tmp/one.log; then echo "skipped on run $i"; exit 1; fi
           done
-          echo "== 100/100 ok"
+          echo "== 300/300 ok"; kill $(jobs -p) || true
       - name: full workspace cargo test (as native/build.sh), 10 runs
         working-directory: native
         run: |
