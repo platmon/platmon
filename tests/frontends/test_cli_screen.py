@@ -2,7 +2,7 @@
 color. Run through the binary's hidden --screen-script (native/frontend/src/bin/platmon/main.rs), so it needs
 the binary native/build.sh builds (PLATMON_COMMAND names another); without one these tests are skipped (CI's
 native job runs them). The functions behind the screens (attention, the server's levels, the tab bar, the
-styles) are the Rust unit tests' (screen.rs), and render() the shared crate's (shared/src/render.rs)."""
+styles) are the Rust unit tests' (screen/), and render() the shared crate's (shared/src/render.rs)."""
 import json
 import os
 import re
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(not COMMAND.is_file(), reason=f"needs the platmo
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 VIEWS = [v["id"] for v in json.loads((ROOT / "frontends/ui-spec.json").read_text(encoding="utf-8"))["views"]]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-BOTTOM = 1 << 30  # the end of a view (screen.rs BOTTOM)
+BOTTOM = 1 << 30  # the end of a view (screen/mod.rs BOTTOM)
 G = 2**30
 FULL = {
     "platform": "Jetson Orin", "model": "Test Board", "uptime": 90061, "power_mode": "MAXN_SUPER",
@@ -187,7 +187,7 @@ def test_wifi_names_never_run_into_the_signal(width):
 
 def test_low_levels_attention_and_colors():
     """Battery charge and Wi-Fi signal at a critical level: in the critical color and the status slot, only from
-    a current observation (the levels themselves are screen.rs's low_levels test)."""
+    a current observation (the levels themselves are screen/attention.rs's low_levels test)."""
     import copy
     obs = copy.deepcopy(OBSERVED)
     bat, wlan = obs["groups"]["battery"]["data"]["batteries"][0], obs["groups"]["wifi"]["data"]["interfaces"][0]
@@ -287,7 +287,7 @@ def test_the_battery_section_is_absent_without_the_observation():
 
 
 def test_the_tab_bar_names_every_view_and_marks_the_active_one():
-    """The tab bar under the header (its narrower forms are screen.rs's test)."""
+    """The tab bar under the header (its narrower forms are screen/mod.rs's test)."""
     bar = plain(screen(FULL, None, 119, 40, Style(color=False), LIVE, "network"))[2]
     assert "[3 Network]" in bar and "1 Overview" in bar and f"{len(VIEWS)} System" in bar
 
