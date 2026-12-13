@@ -28,7 +28,7 @@ use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE
 pub mod observe {
     pub const GROUPS: [&str; 4] = ["storage", "wifi", "battery", "probe"];
 
-    pub fn reader(name: &str, cfg: &crate::config::Config) -> crate::slow::Reader {
+    pub fn reader(name: &str, cfg: &crate::config::Config) -> crate::collect::Reader {
         match name {
             "storage" => Box::new(|g| Ok(super::storage::storage(g))),
             "wifi" => Box::new(|g| Ok(super::wifi::wifi(g))),
@@ -193,16 +193,6 @@ fn disk_usage() -> Result<(i64, i64), String> {
     Ok((total as i64, (total - free) as i64))
 }
 
-/// The computer's DNS host name ("" if it cannot be read): system.hostname, and http.rs's Host check.
-pub fn hostname() -> String {
-    let mut buf = [0u16; 256];
-    let mut len = buf.len() as u32;
-    if unsafe { si::GetComputerNameExW(si::ComputerNamePhysicalDnsHostname, buf.as_mut_ptr(), &mut len) } == 0 {
-        return String::new();
-    }
-    String::from_utf16_lossy(&buf[..len as usize])
-}
-
 /// The machine's architecture (not this binary's), named as uname's machine on Linux.
 fn arch() -> &'static str {
     let mut info = si::SYSTEM_INFO::default();
@@ -246,7 +236,7 @@ fn system_info() -> Value {
     v.set("os", build.and_then(os_name).into());
     v.set("kernel", kernel.into());
     v.set("arch", arch().into());
-    v.set("hostname", hostname().into());
+    v.set("hostname", crate::platform::hostname().into());
     v
 }
 
@@ -286,7 +276,7 @@ impl Collector {
         let (total, used, swap) = timed(&mut required, "memory", memory)?;
         let disk = timed(&mut required, "disk", disk_usage)?;
         let uptime = timed(&mut required, "uptime", crate::platform::boottime_ns).ok_or("uptime unreadable")?;
-        let host = hostname();
+        let host = crate::platform::hostname();
         let model = registry_text("HARDWARE\\DESCRIPTION\\System\\BIOS", "SystemProductName").filter(|m| !m.is_empty())
             .unwrap_or_else(|| host.clone());
 

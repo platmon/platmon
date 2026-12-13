@@ -7,10 +7,9 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::config::py_float;
 use crate::json::{round_to, Value};
 use crate::metadata::{clock, source, Group, Slot};
-use crate::pystr::py_space;
+use crate::pystr::{py_float, py_space};
 use super::sysfs;
 
 const FIELDS: [&str; 5] = ["utilization.gpu", "clocks.current.graphics", "clocks.max.graphics", "power.draw", "power.limit"];

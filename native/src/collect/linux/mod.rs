@@ -7,9 +7,9 @@ pub mod observe;
 pub mod passive;
 pub mod sysfs;
 
+use crate::elapsed;
 use crate::json::Value;
 use crate::metadata::{self, Group};
-use crate::runtime;
 use super::{Collected, CpuCounters};
 use common::Fan;
 
@@ -81,7 +81,7 @@ impl Collector {
     /// max_gap: seconds, max(3 × interval, 5 s) in the service; passive: network, disk_io, pressure on
     pub fn new(max_gap: f64, passive: [bool; 3]) -> Collector {
         let (platform, board) = detect();
-        let ns = runtime::seconds_ns(max_gap);
+        let ns = elapsed::seconds_ns(max_gap);
         Collector { platform, board, cpu: CpuCounters::new(Some(max_gap), "interval"), gpu: accel::Accel::gpu(ns),
                     npu: accel::Accel::npu(ns), network: passive[0].then(|| passive::Network::new(Some(max_gap))),
                     disks: passive[1].then(|| passive::Disks::new(Some(max_gap))), pressure: passive[2], logged: Vec::new() }

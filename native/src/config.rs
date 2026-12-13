@@ -1,6 +1,7 @@
 //! The service's configuration: platmon.ini read as Python's configparser reads it (interpolation off),
 //! checked by check() and levels(), with the defaults and messages of the recorded answers.
 use crate::json::Value;
+use crate::pystr::{py_float, py_repr};
 
 /// (section, key, default as configparser holds it, type): platmon.DEFAULTS in its order.
 const DEFAULTS: &[(&str, &[(&str, &str, Kind)])] = &[
@@ -40,37 +41,6 @@ enum Kind { Bool, Int, Float, Str }
 pub struct Ini {
     defaults: Vec<(String, String)>,
     sections: Vec<(String, Vec<(String, String)>)>,
-}
-
-/// Python's repr() of a str.
-pub fn py_repr(s: &str) -> String {
-    let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(q);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == q => { out.push('\\'); out.push(c); }
-            c if (c as u32) < 0x20 || (0x7f..0xa1).contains(&(c as u32)) || c == '\u{ad}' => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push(q);
-    out
-}
-
-/// Python's float(text) as a config value gives it: surrounding whitespace, a sign, digits with single
-/// underscores between them, inf and nan.
-pub fn py_float(text: &str) -> Option<f64> {
-    let t = text.trim_matches(crate::pystr::py_space);
-    let b = t.as_bytes();
-    let between_digits = |i: usize| i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit);
-    if (0..b.len()).any(|i| b[i] == b'_' && !between_digits(i)) {
-        return None;
-    }
-    t.replace('_', "").parse().ok()
 }
 
 /// repr() of a float, as Python prints it in a message.

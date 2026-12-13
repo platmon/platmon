@@ -5,7 +5,8 @@
 //!
 //! The state changes in begin() and finish(), which take the times as arguments, so the runtime script
 //! (tools/equivalence/runtime_fixture.py) can drive the same code as the service's thread (run()).
-use crate::json::{self, Value};
+use crate::elapsed::{clock_value, ms, seconds_ns};
+use crate::json::Value;
 use crate::metadata;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -14,24 +15,6 @@ pub const SCHEMA_VERSION: i64 = 1;
 const BAD: [&str; 2] = ["partial", "error"]; // optional collector states that make a fresh snapshot degraded
 const REQUIRED_READS: [&str; 4] = ["cpu", "memory", "disk", "uptime"]; // record.REQUIRED_READS
 const PASSIVE: [(&str, &str); 3] = [("network", "interfaces"), ("disk_io", "disks"), ("pressure", "resources")];
-
-/// sampler.ms: nanoseconds as milliseconds, three decimals.
-pub fn ms(ns: i64) -> f64 {
-    json::round_to(ns as f64 / 1e6, 3)
-}
-
-/// Python's round(seconds * 1e9): whole nanoseconds, ties to even.
-pub fn seconds_ns(s: f64) -> i64 {
-    (s * 1e9).round_ties_even() as i64
-}
-
-/// {"source", "suspend_aware"} of the elapsed clock (pick_clock's description).
-pub fn clock_value(source: &str) -> Value {
-    let mut v = Value::obj();
-    v.set("source", source.into());
-    v.set("suspend_aware", Value::Bool(source == "boottime"));
-    v
-}
 
 /// One published snapshot's data, never changed after it is published (a new one replaces it). Built and
 /// serialized before the Sampler's lock is taken; the sequence is given under it (Publication).
@@ -535,6 +518,7 @@ pub fn uuid4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::json;
 
     fn collection(stats: &str) -> Collection {
         let span = |a: i64, b: i64| Value::Arr(vec![a.into(), b.into()]);

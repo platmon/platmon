@@ -1,5 +1,6 @@
 //! What the service needs from the OS outside the collectors: the elapsed clocks, random bytes for the
-//! instance id, the listening socket and the exit on a stop request. One module per OS, the same functions.
+//! instance id, the listening socket, the exit on a stop request and the host name (which the collectors
+//! report too). One module per OS, the same functions.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

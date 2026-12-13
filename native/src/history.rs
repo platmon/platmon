@@ -1,9 +1,9 @@
 //! History: the last few minutes of selected numbers from the published core snapshots and slow
 //! observations, in memory only, for trend graphs. One point per publication, appended by its publisher
 //! after it is published; reading never adds points. Contract: docs/reference/history.md.
+use crate::elapsed::{ms, seconds_ns};
 use crate::json::{py_str, Value};
 use crate::metadata::pointer;
-use crate::runtime::{ms, seconds_ns};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 

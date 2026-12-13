@@ -10,7 +10,7 @@
 //! /text and the web page.
 use crate::json::Value;
 use crate::metadata;
-use crate::config::{py_float, py_repr};
+use crate::pystr::{py_float, py_repr};
 use crate::replay::Refused;
 use crate::runtime::Sampler;
 use crate::slow::Observations;
@@ -90,10 +90,7 @@ const PAGE_HEADERS: [(&str, &str); 3] = [
 /// This device's host name as the collectors report it ("" if it cannot be read), read for each request:
 /// it can change while the service runs.
 fn own_name() -> String {
-    #[cfg(target_os = "linux")]
-    return crate::collect::linux::common::os_uname()[1].clone();
-    #[cfg(windows)]
-    return crate::collect::windows::hostname();
+    crate::platform::hostname()
 }
 
 /// Whether a request with this Host header value is meant for this device: no value, an IPv4 or bracketed

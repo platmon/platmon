@@ -14,7 +14,7 @@ pub use wifi::wifi;
 
 use crate::config::Config;
 use crate::json::Value;
-use crate::slow::Reader;
+use crate::collect::Reader;
 use super::sysfs::ReadError;
 
 /// The slow groups in their order (of /api/observations and the replay streams).
