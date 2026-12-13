@@ -1,10 +1,57 @@
 //! Reading /proc and /sys, listings, hwmon chips and resolved source identities.
 use crate::json::Value;
-use crate::metadata::Group;
+use crate::metadata::{clock, py_int, Group};
 use crate::pystr::py_space;
 use std::fs;
 use std::io;
 use std::path::Path;
+
+/// The Group's reads of one file: Linux only, so they live beside the reads they make (metadata.rs keeps
+/// what every OS's groups share).
+impl Group {
+    /// Group.read: parse(content of path), or None with the reason noted. found: what this collection
+    /// discovered by listing; if that is gone too the file disappeared, else it is not exposed.
+    pub fn read_with<T>(&mut self, path: &str, target: &str, found: Option<&str>, io_absent: bool,
+                        parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+        self.span = None;
+        let start = if self.trace { clock() } else { 0 };
+        let text = match read_text(path) {
+            Ok(t) => t,
+            Err(ReadError::Utf8) => { self.note(target, "invalid_data", Some(path.into())); return None; }
+            Err(ReadError::Os(e)) => {
+                if e.raw_os_error() == Some(2) {
+                    let gone = found.map_or(false, |f| !exists(f));
+                    self.note(target, if gone { "disappeared" } else { "not_exposed" }, None);
+                } else {
+                    let r = reason_of(&e);
+                    if io_absent && r == "io_error" {
+                        self.note(target, "no_data", None);
+                    } else {
+                        self.note(target, r, Some(format!("{}: {}", path, e)));
+                    }
+                }
+                return None;
+            }
+        };
+        match parse(&text) {
+            Some(v) => {
+                if self.trace {
+                    self.span = Some((start, clock()));
+                }
+                Some(v)
+            }
+            None => { self.note(target, "invalid_data", Some(path.into())); None }
+        }
+    }
+
+    pub fn read_int(&mut self, path: &str, target: &str, found: Option<&str>) -> Option<i64> {
+        self.read_with(path, target, found, false, py_int)
+    }
+
+    pub fn read_str(&mut self, path: &str, target: &str, found: Option<&str>) -> Option<String> {
+        self.read_with(path, target, found, false, |t| Some(t.to_string()))
+    }
+}
 
 pub fn device_tree() -> String {
     std::env::var("PLATMON_DEVICE_TREE").unwrap_or_else(|_| "/proc/device-tree".into())

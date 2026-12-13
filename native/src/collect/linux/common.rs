@@ -1,6 +1,7 @@
 //! Fields every Linux host has (CPU, clocks, thermal zones, hwmon, memory, disk, identity).
 use crate::json::{round_to, Value};
 use crate::metadata::{self, source, Group, Slot, Span};
+use crate::platform;
 use super::sysfs::{self, entries, hwmon_chips, numbered};
 use super::Groups;
 use crate::collect::{timed, CpuCounters, Required};
@@ -239,17 +240,6 @@ pub fn meminfo() -> Result<Vec<(String, i64)>, String> {
     }).collect()
 }
 
-/// (sysname, nodename, release, version, machine)
-pub fn os_uname() -> [String; 5] {
-    let mut u: libc::utsname = unsafe { std::mem::zeroed() };
-    unsafe { libc::uname(&mut u) };
-    let s = |f: &[libc::c_char]| {
-        let b: Vec<u8> = f.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
-        String::from_utf8_lossy(&b).into_owned()
-    };
-    [s(&u.sysname), s(&u.nodename), s(&u.release), s(&u.version), s(&u.machine)]
-}
-
 /// shutil.disk_usage: (total, used) in bytes.
 pub fn disk_usage(path: &str) -> Result<(i64, i64), String> {
     let c = std::ffi::CString::new(&*sysfs::at(path)).map_err(|e| e.to_string())?;
@@ -279,7 +269,7 @@ pub fn os_release(text: Option<&str>) -> Option<String> {
 }
 
 pub fn system_info() -> Result<Value, String> {
-    let u = os_uname();
+    let u = platform::os_uname();
     let osr = match sysfs::read(&sysfs::host_path("/etc/os-release"))?.filter(|s| !s.is_empty()) {
         Some(t) => Some(t),
         None => sysfs::read(&sysfs::host_path("/usr/lib/os-release"))?,
@@ -324,7 +314,7 @@ pub fn collect(cpu: &mut CpuCounters, g: &mut Groups, req: &mut Required) -> Res
     let m = |k: &str| mem.iter().find(|(x, _)| x == k).map(|(_, v)| *v).ok_or(format!("meminfo: no {}", k));
     let model = match sysfs::read(&format!("{}/model", sysfs::device_tree()))?.filter(|s| !s.is_empty()) {
         Some(m) => m,
-        None => sysfs::read("/sys/class/dmi/id/product_name")?.filter(|s| !s.is_empty()).unwrap_or_else(|| os_uname()[1].clone()),
+        None => sysfs::read("/sys/class/dmi/id/product_name")?.filter(|s| !s.is_empty()).unwrap_or_else(platform::hostname),
     };
 
     let mut s = Value::obj();

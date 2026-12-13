@@ -1,5 +1,5 @@
 //! Windows: the interrupt time, BCryptGenRandom, a WinSock socket, the console's stop events and the service
-//! control manager's, and the event log for what a service cannot print.
+//! control manager's, the event log for what a service cannot print, and the computer's name.
 use std::net::{IpAddr, TcpListener};
 use std::os::windows::io::FromRawSocket;
 use windows_sys::Win32::Networking::WinSock as ws;
@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
 use windows_sys::Win32::System::EventLog::{DeregisterEventSource, RegisterEventSourceW, ReportEventW, EVENTLOG_ERROR_TYPE};
 use windows_sys::Win32::System::Services as svc;
+use windows_sys::Win32::System::SystemInformation::{ComputerNamePhysicalDnsHostname, GetComputerNameExW};
 use windows_sys::Win32::System::WindowsProgramming::{QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise};
 
 /// The interrupt time in nanoseconds (100 ns units): keeps counting through sleep and hibernation, as
@@ -195,4 +196,14 @@ pub fn run_service(serve: impl Fn() + Send + Sync + 'static) {
         std::process::exit(2);
     }
     std::process::exit(0)
+}
+
+/// The computer's DNS host name ("" if it cannot be read): system.hostname, and http.rs's Host check.
+pub fn hostname() -> String {
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    if unsafe { GetComputerNameExW(ComputerNamePhysicalDnsHostname, buf.as_mut_ptr(), &mut len) } == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..len as usize])
 }

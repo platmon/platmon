@@ -1,4 +1,4 @@
-//! Linux: clock_gettime, getrandom, a raw socket and SIGTERM.
+//! Linux: clock_gettime, getrandom, a raw socket, SIGTERM and uname.
 use std::net::{IpAddr, TcpListener};
 use std::os::fd::FromRawFd;
 
@@ -76,4 +76,20 @@ pub fn fatal(code: i32, message: &str) -> ! {
 /// Exits at once, with status 0, when the service is asked to stop.
 pub fn exit_on_terminate() {
     unsafe { libc::signal(libc::SIGTERM, on_term as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+}
+
+/// (sysname, nodename, release, version, machine)
+pub fn os_uname() -> [String; 5] {
+    let mut u: libc::utsname = unsafe { std::mem::zeroed() };
+    unsafe { libc::uname(&mut u) };
+    let s = |f: &[libc::c_char]| {
+        let b: Vec<u8> = f.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+        String::from_utf8_lossy(&b).into_owned()
+    };
+    [s(&u.sysname), s(&u.nodename), s(&u.release), s(&u.version), s(&u.machine)]
+}
+
+/// The host name, uname's nodename: system.hostname, and http.rs's Host check.
+pub fn hostname() -> String {
+    os_uname()[1].clone()
 }

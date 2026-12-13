@@ -1,8 +1,6 @@
 //! One optional group's diagnostics, timed reads, sensor sources and pointers.
 use crate::json::Value;
 use crate::{platform, sha256};
-#[cfg(target_os = "linux")]
-use crate::collect::linux::sysfs;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 pub const PROBLEMS: [&str; 6] = ["internal_error", "permission_denied", "io_error", "disappeared", "mount_changed", "invalid_data"];
@@ -131,52 +129,6 @@ impl Group {
     pub fn got<T>(&mut self, value: T) -> T {
         self.values += 1;
         value
-    }
-
-    #[cfg(target_os = "linux")]
-    /// Group.read: parse(content of path), or None with the reason noted. found: what this collection
-    /// discovered by listing; if that is gone too the file disappeared, else it is not exposed.
-    pub fn read_with<T>(&mut self, path: &str, target: &str, found: Option<&str>, io_absent: bool,
-                        parse: impl Fn(&str) -> Option<T>) -> Option<T> {
-        self.span = None;
-        let start = if self.trace { clock() } else { 0 };
-        let text = match sysfs::read_text(path) {
-            Ok(t) => t,
-            Err(sysfs::ReadError::Utf8) => { self.note(target, "invalid_data", Some(path.into())); return None; }
-            Err(sysfs::ReadError::Os(e)) => {
-                if e.raw_os_error() == Some(2) {
-                    let gone = found.map_or(false, |f| !sysfs::exists(f));
-                    self.note(target, if gone { "disappeared" } else { "not_exposed" }, None);
-                } else {
-                    let r = sysfs::reason_of(&e);
-                    if io_absent && r == "io_error" {
-                        self.note(target, "no_data", None);
-                    } else {
-                        self.note(target, r, Some(format!("{}: {}", path, e)));
-                    }
-                }
-                return None;
-            }
-        };
-        match parse(&text) {
-            Some(v) => {
-                if self.trace {
-                    self.span = Some((start, clock()));
-                }
-                Some(v)
-            }
-            None => { self.note(target, "invalid_data", Some(path.into())); None }
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn read_int(&mut self, path: &str, target: &str, found: Option<&str>) -> Option<i64> {
-        self.read_with(path, target, found, false, py_int)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn read_str(&mut self, path: &str, target: &str, found: Option<&str>) -> Option<String> {
-        self.read_with(path, target, found, false, |t| Some(t.to_string()))
     }
 
     pub fn sensor(&mut self, slot: Slot, source: Option<Value>, span: Span) {

@@ -28,6 +28,7 @@
 mod alloc;
 mod collect;
 mod config;
+mod elapsed;
 mod energy;
 mod harness;
 mod history;

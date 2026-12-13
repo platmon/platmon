@@ -2,11 +2,12 @@
 //! Sampler, and served by /api/observations with their own id, times, age and state. A blocked read stalls
 //! only its group (its age grows, collecting_for_ms says for how long); no new thread is started for it.
 //! Contract: docs/reference/observations.md.
+use crate::collect::Reader;
+use crate::elapsed::{clock_value, ms, seconds_ns};
 use crate::history::History;
 use crate::json::Value;
 use crate::metadata::{self, Group};
 use crate::replay::Replay;
-use crate::runtime::{clock_value, ms, seconds_ns};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,9 +36,6 @@ struct State {
     since: Option<i64>,
     count: i64,
 }
-
-/// What a reader returns: the group's data, or an unexpected error (the group's internal_error).
-pub type Reader = Box<dyn FnMut(&mut Group) -> Result<Value, String> + Send>;
 
 pub struct Slow {
     pub name: String,

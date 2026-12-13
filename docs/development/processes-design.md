@@ -113,7 +113,7 @@ Clients: a Processes view in the web page and the terminal client (`/text`), sta
   `with_file` path (raw `openat`, read to EOF, `close`), parse, keep a `HashMap<(pid, starttime), ticks>`
   of the previous observation only (replaced every time, so it holds live processes and nothing else),
   select, read `cgroup` for the selected rows, build the `Value`. The reader closure owns the map
-  (`slow::Reader` is `FnMut`).
+  (`collect::Reader` is `FnMut`).
 - `config.rs` section and ranges, `main.rs` wiring like `battery`, `history.rs` points for the counts.
 - `ENOENT`/`ESRCH` on a PID's file: the process exited, skipped silently. Other errors on one PID:
   counted, the group `partial` with the first reason.

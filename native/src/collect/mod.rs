@@ -13,6 +13,10 @@ use crate::json::{round_to, Value};
 use crate::metadata::{self, clock, pointer, Group, Slot, Span};
 use std::collections::BTreeMap;
 
+/// A slow group's reader, what observe::reader gives the slow groups (slow.rs) to run on their threads:
+/// the group's data, or an unexpected error (the group's internal_error).
+pub type Reader = Box<dyn FnMut(&mut Group) -> Result<Value, String> + Send>;
+
 /// The required reads' spans, by name (Trace.required).
 pub type Required = Vec<(&'static str, Span)>;
 
