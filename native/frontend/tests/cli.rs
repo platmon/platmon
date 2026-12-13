@@ -3,7 +3,7 @@
 //! tested in shared/src/render.rs, the live screen by tests/frontends/test_cli_screen.py.
 use platmon_shared::{json::parse, render::render};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
 use std::process::{Command, Output, Stdio};
 
 const FULL: &str = r#"{"platform": "Jetson Orin", "model": "Test Board", "uptime": 90061, "power_mode": "MAXN_SUPER",
@@ -44,6 +44,120 @@ fn serve(stats: Option<&'static str>) -> String {
         }
     });
     addr
+}
+
+/// A port at localhost the test keeps to itself: bound on 127.0.0.1 and, where the host has IPv6, on ::1 (the
+/// two addresses localhost names), by sockets that never listen. A connection to it is refused, and no other
+/// socket can bind the port nor get it from bind(0) while the HeldPort lives (no SO_REUSEADDR here; on
+/// Windows SO_EXCLUSIVEADDRUSE). Without it, a port closed again goes back to the OS, and a socket of a
+/// parallel test can take it.
+struct HeldPort {
+    _holders: Vec<Holder>,
+    port: u16,
+}
+
+#[cfg(unix)]
+type Holder = std::os::fd::OwnedFd;
+#[cfg(windows)]
+type Holder = std::os::windows::io::OwnedSocket;
+
+impl HeldPort {
+    fn new() -> HeldPort {
+        for _ in 0..5 { // a port the OS gives for 127.0.0.1 can be taken on ::1 already: then another port
+            let (v4, port) = bind_only(IpAddr::V4(Ipv4Addr::LOCALHOST), 0).expect("bind 127.0.0.1:0");
+            match bind_only(IpAddr::V6(Ipv6Addr::LOCALHOST), port) {
+                Ok((v6, _)) => return HeldPort { _holders: vec![v4, v6], port },
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                Err(_) => return HeldPort { _holders: vec![v4], port }, // no IPv6 loopback: nothing can listen there
+            }
+        }
+        panic!("no port free on both 127.0.0.1 and ::1 in five tries");
+    }
+}
+
+/// A TCP socket bound to ip:port that does not listen, and the port it got.
+#[cfg(unix)]
+fn bind_only(ip: IpAddr, port: u16) -> std::io::Result<(Holder, u16)> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    unsafe {
+        let mut sa: libc::sockaddr_storage = std::mem::zeroed();
+        let mut len = match ip {
+            IpAddr::V4(a) => {
+                let sin = &mut *(&mut sa as *mut libc::sockaddr_storage).cast::<libc::sockaddr_in>();
+                sin.sin_family = libc::AF_INET as libc::sa_family_t;
+                sin.sin_port = port.to_be();
+                sin.sin_addr.s_addr = u32::from(a).to_be();
+                std::mem::size_of::<libc::sockaddr_in>()
+            }
+            IpAddr::V6(a) => {
+                let sin6 = &mut *(&mut sa as *mut libc::sockaddr_storage).cast::<libc::sockaddr_in6>();
+                sin6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+                sin6.sin6_port = port.to_be();
+                sin6.sin6_addr.s6_addr = a.octets();
+                std::mem::size_of::<libc::sockaddr_in6>()
+            }
+        } as libc::socklen_t;
+        let fd = libc::socket(sa.ss_family as libc::c_int, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let fd = Holder::from_raw_fd(fd);
+        let sp = (&mut sa as *mut libc::sockaddr_storage).cast::<libc::sockaddr>();
+        if libc::bind(fd.as_raw_fd(), sp, len) != 0 || libc::getsockname(fd.as_raw_fd(), sp, &mut len) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let got = match ip {
+            IpAddr::V4(_) => (*sp.cast::<libc::sockaddr_in>()).sin_port,
+            IpAddr::V6(_) => (*sp.cast::<libc::sockaddr_in6>()).sin6_port,
+        };
+        Ok((fd, u16::from_be(got)))
+    }
+}
+
+/// A TCP socket bound to ip:port that does not listen, and the port it got.
+#[cfg(windows)]
+fn bind_only(ip: IpAddr, port: u16) -> std::io::Result<(Holder, u16)> {
+    use std::os::windows::io::FromRawSocket;
+    use windows_sys::Win32::Networking::WinSock as ws;
+    let error = || std::io::Error::from_raw_os_error(unsafe { ws::WSAGetLastError() });
+    unsafe {
+        let mut data: ws::WSADATA = std::mem::zeroed();
+        ws::WSAStartup(0x202, &mut data); // WinSock before this socket: std starts it only for its own
+        let mut sa: ws::SOCKADDR_STORAGE = std::mem::zeroed();
+        let mut len = match ip {
+            IpAddr::V4(a) => {
+                let sin = &mut *(&mut sa as *mut ws::SOCKADDR_STORAGE).cast::<ws::SOCKADDR_IN>();
+                sin.sin_family = ws::AF_INET;
+                sin.sin_port = port.to_be();
+                sin.sin_addr.S_un.S_addr = u32::from(a).to_be();
+                std::mem::size_of::<ws::SOCKADDR_IN>()
+            }
+            IpAddr::V6(a) => {
+                let sin6 = &mut *(&mut sa as *mut ws::SOCKADDR_STORAGE).cast::<ws::SOCKADDR_IN6>();
+                sin6.sin6_family = ws::AF_INET6;
+                sin6.sin6_port = port.to_be();
+                sin6.sin6_addr.u.Byte = a.octets();
+                std::mem::size_of::<ws::SOCKADDR_IN6>()
+            }
+        } as i32;
+        let s = ws::WSASocketW(sa.ss_family as i32, ws::SOCK_STREAM, ws::IPPROTO_TCP, std::ptr::null(), 0,
+                               ws::WSA_FLAG_OVERLAPPED | ws::WSA_FLAG_NO_HANDLE_INHERIT);
+        if s == ws::INVALID_SOCKET {
+            return Err(error());
+        }
+        let holder = Holder::from_raw_socket(s as u64);
+        let one: i32 = 1;
+        let sp = (&mut sa as *mut ws::SOCKADDR_STORAGE).cast::<ws::SOCKADDR>();
+        if ws::setsockopt(s, ws::SOL_SOCKET, ws::SO_EXCLUSIVEADDRUSE, (&one as *const i32).cast(), std::mem::size_of::<i32>() as i32) != 0
+            || ws::bind(s, sp, len) != 0 || ws::getsockname(s, sp, &mut len) != 0 {
+            return Err(error());
+        }
+        let got = match ip {
+            IpAddr::V4(_) => (*sp.cast::<ws::SOCKADDR_IN>()).sin_port,
+            IpAddr::V6(_) => (*sp.cast::<ws::SOCKADDR_IN6>()).sin6_port,
+        };
+        Ok((holder, u16::from_be(got)))
+    }
 }
 
 fn platmon(args: &[&str]) -> Output {
@@ -142,7 +256,8 @@ fn view_only_selects_a_live_view() {
 
 #[test]
 fn not_running_explains_and_exits() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // nothing listens there now
+    let held = HeldPort::new(); // bound, never listening: nothing listens there, nor can for this test
+    let port = held.port;
     let r = platmon(&[&format!("localhost:{port}")]); // without --once too: fail once, no endless retry loop
     assert_eq!(r.status.code(), Some(1));
     let err = text(&r.stderr);

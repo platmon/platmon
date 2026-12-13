@@ -82,6 +82,42 @@ pub fn listen(ip: IpAddr, port: u16, backlog: i32) -> std::io::Result<TcpListene
     }
 }
 
+/// A loopback port (127.0.0.1) the tests keep to themselves: a socket bound to it with SO_EXCLUSIVEADDRUSE
+/// that never listens, so a connection to the port is refused, and no other socket can bind the port or take
+/// it from bind(0) while the HeldPort lives. Without it, a port closed again goes back to the OS, and a socket
+/// of a parallel test can take it.
+#[cfg(test)]
+pub struct HeldPort {
+    _holder: std::os::windows::io::OwnedSocket,
+    pub port: u16,
+}
+
+#[cfg(test)]
+impl HeldPort {
+    /// A port of the OS's choosing, held until the HeldPort is dropped.
+    pub fn new() -> HeldPort {
+        let error = || std::io::Error::from_raw_os_error(unsafe { ws::WSAGetLastError() });
+        unsafe {
+            let mut data: ws::WSADATA = std::mem::zeroed();
+            ws::WSAStartup(0x202, &mut data); // WinSock before this socket: std starts it only for its own
+            let s = ws::WSASocketW(ws::AF_INET as i32, ws::SOCK_STREAM, ws::IPPROTO_TCP, std::ptr::null(), 0,
+                                   ws::WSA_FLAG_OVERLAPPED | ws::WSA_FLAG_NO_HANDLE_INHERIT);
+            assert!(s != ws::INVALID_SOCKET, "socket: {}", error());
+            let holder = std::os::windows::io::OwnedSocket::from_raw_socket(s as u64);
+            let one: i32 = 1;
+            assert_eq!(ws::setsockopt(s, ws::SOL_SOCKET, ws::SO_EXCLUSIVEADDRUSE, (&one as *const i32).cast(), std::mem::size_of::<i32>() as i32), 0,
+                       "SO_EXCLUSIVEADDRUSE: {}", error());
+            let mut sa: ws::SOCKADDR_IN = std::mem::zeroed();
+            sa.sin_family = ws::AF_INET;
+            sa.sin_addr.S_un.S_addr = u32::from(std::net::Ipv4Addr::LOCALHOST).to_be();
+            let mut len = std::mem::size_of::<ws::SOCKADDR_IN>() as i32;
+            assert_eq!(ws::bind(s, (&sa as *const ws::SOCKADDR_IN).cast(), len), 0, "bind 127.0.0.1:0: {}", error());
+            assert_eq!(ws::getsockname(s, (&mut sa as *mut ws::SOCKADDR_IN).cast(), &mut len), 0, "getsockname: {}", error());
+            HeldPort { _holder: holder, port: u16::from_be(sa.sin_port) }
+        }
+    }
+}
+
 unsafe extern "system" fn on_stop(_: u32) -> windows_sys::core::BOOL {
     if !STATUS.load(Ordering::Acquire).is_null() {
         // a service gets logoff and shutdown here too: logoff does not stop it, and at shutdown the service

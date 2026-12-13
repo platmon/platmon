@@ -80,6 +80,7 @@ pub fn connect_ms(address: &str, port: u16, timeout: f64) -> (Option<f64>, Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::HeldPort;
 
     #[test]
     fn connect_to_a_loopback_listener() {
@@ -90,8 +91,8 @@ mod tests {
 
     #[test]
     fn refused_is_a_failure_not_a_time() {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // closed again
-        assert_eq!(connect_ms("127.0.0.1", port, 2.0), (None, Some("refused")));
+        let held = HeldPort::new(); // bound, never listening: no parallel test's listener can take the port
+        assert_eq!(connect_ms("127.0.0.1", held.port, 2.0), (None, Some("refused")));
     }
 
     #[test]
