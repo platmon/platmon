@@ -9,8 +9,6 @@ mod wifi;
 
 pub use battery::battery;
 pub use probe::connect_ms;
-#[cfg(test)]
-pub use probe::HeldPort;
 pub use storage::storage;
 pub use wifi::wifi;
 

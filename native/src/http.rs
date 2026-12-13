@@ -1067,7 +1067,7 @@ mod tests {
         };
         assert_eq!(code, 200);
         assert_eq!(get_status("127.0.0.1", port, "/nope", Duration::from_secs(4)).unwrap(), 404);
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        assert!(get_status("127.0.0.1", closed, "/api/stats", Duration::from_secs(1)).is_err()); // refused
+        let closed = crate::platform::HeldPort::new(); // bound, never listening: no parallel test's listener can take it
+        assert!(get_status("127.0.0.1", closed.port, "/api/stats", Duration::from_secs(1)).is_err()); // refused
     }
 }

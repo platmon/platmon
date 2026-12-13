@@ -50,7 +50,7 @@ impl Probe {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::collect::linux::observe::HeldPort;
+    use crate::platform::HeldPort;
 
     fn targets(v: &Value) -> Vec<Value> {
         match v.get("targets") { Some(Value::Arr(t)) => t.clone(), _ => panic!("no targets") }
