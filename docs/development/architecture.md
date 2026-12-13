@@ -69,6 +69,7 @@ frontend's; the compiler enforces it.
 | `src/collect/linux/sysfs.rs` | Filesystem access, device discovery and path identity resolution |
 | `src/metadata.rs`, `src/sha256.rs` | Group diagnostics, read spans, sensor source ids and pointers |
 | `src/runtime.rs` | Sampler: cadence, publication, freshness and status |
+| `src/energy.rs` | Energy totals beside the power readings, integrated over published collections and broken at gaps; kept by the runtime |
 | `src/elapsed.rs` | The elapsed clock's values as published (milliseconds, nanoseconds, the clock's description), for the runtime, its stores and the collectors |
 | `src/slow.rs` | Low-frequency groups on their own threads |
 | `src/history.rs`, `src/replay.rs` | Bounded in-memory history and full-publication replay |
@@ -76,6 +77,7 @@ frontend's; the compiler enforces it.
 | `shared/src/json.rs`, `src/pystr.rs` | JSON written as Python's `json` wrote it; the `str` methods the ports need |
 | `src/platform/` | Clocks, random bytes, the listening socket, the stop request and the host name, per OS |
 | `frontend/src/` | What the frontends share (`lib.rs`: the HTTP client `net.rs`, the screen and attention list `screen/`); `bin/platmon/` the `platmon` command (live view, terminal; `--once` prints `shared/src/render.rs`); `bin/platmon-tray/` the tray (StatusNotifierItem over D-Bus, `Shell_NotifyIconW`) |
+| `src/alloc.rs` | Experimental size-class allocator cache, behind the `cache-alloc` feature (off in release builds) |
 | `src/harness.rs`, `tools/` | Commands and scripts for the equivalence checks, measurements and candidate deployments |
 
 Equivalence checks run in CI (`native` job), with the fleet server's contract below; the Windows collector is checked by its unit tests and
@@ -93,16 +95,15 @@ reads a changed answer.
 
 ## Layers
 
-Collection (`src/collect/`) ← runtime (`src/runtime.rs`, `slow.rs`, `history.rs`, `replay.rs`) ← HTTP
-(`src/http.rs`) ← `frontends/` (clients of that API). Readers do not depend on the runtime; the runtime
-consumes collection records and metadata; the HTTP server consumes published snapshots, observations and
-history. Below them all, `metadata.rs`, `elapsed.rs`, `platform/`, `pystr.rs`, `sha256.rs` and the shared
-JSON depend on no layer: a collector imports these, `collect/` and, to build a slow group's reader, the
-configuration; the slow groups take their reader's type (`collect::Reader`) from the collectors.
-`/text` is `shared/src/render.rs`, the `platmon` command's `--once` screen (both use the shared
-crate; `native/tools/equivalence/live_http.py` checks the sections, and the runtime fixture's recorded answers
-the bytes). The web page is a client too, although the
-server serves its files.
+Collection (`src/collect/`) ← runtime (`src/runtime.rs`, `energy.rs`, `slow.rs`, `history.rs`, `replay.rs`)
+← HTTP (`src/http.rs`) ← `frontends/` (clients of that API). Readers do not depend on the runtime; the
+runtime consumes collection records and metadata; the HTTP server consumes published snapshots, observations
+and history. Below them all, `metadata.rs`, `elapsed.rs`, `platform/`, `pystr.rs`, `sha256.rs` and the
+shared JSON depend on no layer: a collector imports these, `collect/` and, to build a slow group's reader,
+the configuration; the slow groups take their reader's type (`collect::Reader`) from the collectors. `/text`
+is `shared/src/render.rs`, the `platmon` command's `--once` screen (both use the shared crate;
+`native/tools/equivalence/live_http.py` checks the sections, and the runtime fixture's recorded answers the
+bytes). The web page is a client too, although the server serves its files.
 
 ## Frontends
 
