@@ -4,7 +4,7 @@
 //!
 //!   platmon [host[:port]] [interval_sec] [--once | --view VIEW] [--version]   (default localhost:9797, 1 s)
 //!
-//! On an interactive Unix terminal the live view is screen.rs (term.rs draws it); --once, pipes and
+//! On an interactive Unix terminal the live view is screen/ (term.rs draws it); --once, pipes and
 //! Windows print the plain screen, render.rs, which the server's /text answers with too.
 //!
 //! Test hook, not for users: `platmon --screen-script` reads one JSON request per stdin line

@@ -4,7 +4,7 @@
 //!   platmon-tray [host[:port]] [--autostart | --no-autostart] [--version] [--help]   (default localhost:9797)
 //!
 //! Every 10 s /api/status and /api/stats, every 60 s /api/observations; the levels from /api/status, the
-//! attention list and the readings from the command's code (../../screen.rs). Not reachable when the service
+//! attention list and the readings from the command's code (../../screen/). Not reachable when the service
 //! does not answer or is stale or starting; critical or warning from attention(), warning also when degraded.
 //! A click opens the web page. Linux: a StatusNotifierItem over D-Bus (sni.rs, dbus.rs); Windows: a
 //! notification-area icon (win.rs).

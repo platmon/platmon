@@ -51,7 +51,7 @@ are Rust tests (`shared/src/render.rs`, `frontend/`, `frontend/tests/cli.rs` aga
 
 The tray is the third binary, `platmon-tray` (`frontend/src/bin/platmon-tray/`), in `platmon-frontend` and
 in the Windows zip and installer (`platmon-tray.exe`; [Tray](../docs/guides/interfaces.md#tray)). It shares the
-command's HTTP client (`frontend/src/net.rs`) and screen code (`frontend/src/screen.rs`: `attention()`, the
+command's HTTP client (`frontend/src/net.rs`) and screen code (`frontend/src/screen/`: `attention()`, the
 levels, `metrics()`) through the frontend's library target (`frontend/src/lib.rs`), so its states are the
 command's. On Linux it is a StatusNotifierItem written on a `UnixStream` without a D-Bus crate (`dbus.rs`: the
 wire format for the types it needs, little-endian, SASL `EXTERNAL`, `unix:path=` and `unix:abstract=`

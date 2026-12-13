@@ -1,5 +1,5 @@
 //! What the platmon command and the tray share (native/README.md): the HTTP client (net.rs) and the
-//! command's screen code (screen.rs), whose attention(), levels and metrics() the tray reads too. The
+//! command's screen code (screen/), whose attention(), levels and metrics() the tray reads too. The
 //! terminal (bin/platmon/term.rs) stays the command's.
 pub mod net;
 pub mod screen;

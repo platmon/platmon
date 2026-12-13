@@ -1,6 +1,6 @@
 """frontends/ui-spec.json, the design tokens the frontends share: every adapter agrees with it, so the
 terminal and the web page cannot drift apart (views, levels, state colors), and the brand roles agree with
-the approved brand colors. The terminal is the platmon command (native/frontend/src/screen.rs),
+the approved brand colors. The terminal is the platmon command (native/frontend/src/screen/),
 which reads its copy of the spec (UI_SPEC) for all of these; its source is checked here, and its attention
 list through the binary when native/build.sh has built it."""
 import html
@@ -16,8 +16,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = json.loads((ROOT / "frontends/ui-spec.json").read_text(encoding="utf-8"))
 WEB = ROOT / "frontends/web"
-# the terminal's code, not its tests
-TERMINAL = (ROOT / "native/frontend/src/screen.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+SCREEN = ROOT / "native/frontend/src/screen"
+# the terminal's code, not its tests: its files one after the other, spec.rs (with the UI_SPEC copy) first
+TERMINAL = "\n".join((SCREEN / f"{part}.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+                     for part in ("spec", "format", "attention", "views", "mod"))
 COMMAND = Path(os.environ.get("PLATMON_COMMAND", ROOT / "native/target/x86_64-unknown-linux-musl/release/platmon"))
 G = 2**30
 FULL = {
@@ -43,9 +45,9 @@ def css_tokens():
 
 
 def test_rust_command_copy_matches_the_spec():
-    """The Rust platmon command's copy (native/frontend/src/screen.rs UI_SPEC: its build has only
+    """The Rust platmon command's copy (native/frontend/src/screen/spec.rs UI_SPEC: its build has only
     native/ and VERSION, so the file cannot be included)."""
-    source = (ROOT / "native/frontend/src/screen.rs").read_text(encoding="utf-8")
+    source = (SCREEN / "spec.rs").read_text(encoding="utf-8")
     copy = re.search(r'const UI_SPEC: &str = r##"(.*?)"##;', source, re.S).group(1)
     assert json.loads(copy) == {key: value for key, value in SPEC.items() if key != "about"}
 
@@ -107,7 +109,7 @@ def test_low_is_bad_readings_get_their_level_from_the_spec():
     app = (WEB / "app.js").read_text(encoding="utf-8")
     assert json.loads(re.search(r"const LOW_IS_BAD = (\[.*?\]);", app).group(1).replace("'", '"')) == low
     assert not re.findall(r".{20}\blowLevel\(", app)  # only levelOf picks lowLevel
-    # only level_of picks low_level (its definition and that one call; the levels are screen.rs's low_levels test)
+    # only level_of picks low_level (its definition and that one call; the levels are screen/attention.rs's low_levels test)
     assert len(re.findall(r"\blow_level\(", TERMINAL)) == 2 and "if low(name) { low_level(" in TERMINAL
     # what else reads a low-is-bad reading's limits only draws its bar (the ticks), colored by the level given
     names = "|".join(low)
@@ -142,7 +144,7 @@ def test_units_follow_a_space_everywhere():
     """A reading and its unit are two words in every frontend: 91.4 %, 51.2 °C, as 918 MHz and -70 dBm."""
     read = lambda path: (ROOT / path).read_text(encoding="utf-8")
     assert not re.findall(r".{20}(?:\+ '(?:%|°C)'|\}(?:%(?![\";)])|°C))", read("frontends/web/app.js"))  # not CSS lengths
-    for rust in ("native/shared/src/render.rs", "native/frontend/src/screen.rs"):
+    for rust in ["native/shared/src/render.rs"] + sorted(str(p.relative_to(ROOT)) for p in SCREEN.glob("*.rs")):
         assert not re.findall(r".{20}\{\}(?:%|°C)", read(rust)), rust  # format!("{}%")
 
 
@@ -233,7 +235,7 @@ def test_metric_and_column_labels_are_the_spec_on_both():
     assert 'spec()["metrics"]' in TERMINAL and 'spec()["columns"]' in TERMINAL  # the Overview's labels are the copy's
 
 
-# what the terminal writes for these (screen.rs's numbers_read_the_same_on_both test holds the same lists)
+# what the terminal writes for these (screen/format.rs's numbers_read_the_same_on_both test holds the same lists)
 NUMBERS = {
     "size": ([0, 1023, 1024, 512 * 1024, 14.3 * 2**20, 102.4 * 2**20, 2**30, 45.1 * 2**30, 57 * 2**30],
              ["0", "1023B", "1K", "512K", "14M", "102M", "1.0G", "45.1G", "57.0G"]),
