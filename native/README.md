@@ -766,8 +766,9 @@ one that imports the runtime's DLLs (the owner's decision, 2026-11-14). `src/pla
 holds what the service needs from the OS outside the collectors: the elapsed clocks, random bytes for the
 instance id, the listening socket, the exit on a stop request and the host name (which the collectors report
 too), one module per OS with the same functions. `platform/linux.rs` is the code `main.rs`, `metadata.rs`,
-`runtime.rs`, `http.rs` and `collect/linux/common.rs` (`os_uname`) had, unchanged. `src/collect/mod.rs` keeps what both collectors use (the CPU counters' windows and reasons, the
-required reads' spans, `Collected`); `src/collect/linux/` (`sysfs.rs`, `common.rs`, `passive.rs`,
+`runtime.rs`, `http.rs` and `collect/linux/common.rs` (`os_uname`) had, unchanged. `src/collect/mod.rs`
+keeps what both collectors use (the CPU counters' windows and reasons, the required reads' spans,
+`Collected`); `src/collect/linux/` (`sysfs.rs`, `common.rs`, `passive/`,
 `observe/`, the device readers) and the commands only it serves (`script`, `loop`, `observe-script`) build
 on Linux only.
 
