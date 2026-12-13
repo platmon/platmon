@@ -111,29 +111,29 @@ R 21, G 6, P 1
 
 | test | mark | where |
 | --- | --- | --- |
-| `test_only_physical_disks_with_rates_over_the_observed_window` | R | passive.rs |
-| `test_confirmed_kinds_are_reused_and_missing_links_retried` | R | passive.rs |
-| `test_any_counter_going_down_gives_no_rate_but_in_flight_may` | R | passive.rs |
-| `test_gap_boundary_and_bad_intervals` | R | passive.rs |
-| `test_a_new_device_number_under_the_same_name_starts_over` | R | passive.rs |
-| `test_bad_rows_are_left_out_and_others_kept` | R | passive.rs |
-| `test_rows_of_left_out_devices_are_not_converted_or_reported` | R | passive.rs |
-| `test_a_broken_file_gives_nothing_and_clears_baselines` | R | passive.rs |
-| `test_unreadable_file` | R | passive.rs |
-| `test_no_physical_disk_is_not_detected_not_an_error` | R | passive.rs |
-| `test_changing_the_output_does_not_touch_the_baseline` | R | passive.rs |
-| `test_is_physical_follows_the_sysfs_link` | R | passive.rs |
-| `test_real_host_reading` | R | passive.rs |
-| `test_changed_device_number_rechecks_classification` | R | passive.rs |
-| `test_missing_sysfs_entry_is_retried_while_diskstats_name_remains` | R | passive.rs |
-| `test_file_failure_discards_classification_cache` | R | passive.rs |
-| `test_a_failed_lookup_is_reported_and_retried` | R | passive.rs (a readlink that fails with EINVAL; the reason mapping is sysfs.rs reasons_of_os_errors) |
-| `test_many_devices_one_read_and_capped_issues` | R | passive.rs many_devices_and_capped_issues (one read per collection by construction) |
+| `test_only_physical_disks_with_rates_over_the_observed_window` | R | passive/disk_io.rs |
+| `test_confirmed_kinds_are_reused_and_missing_links_retried` | R | passive/disk_io.rs |
+| `test_any_counter_going_down_gives_no_rate_but_in_flight_may` | R | passive/disk_io.rs |
+| `test_gap_boundary_and_bad_intervals` | R | passive/disk_io.rs |
+| `test_a_new_device_number_under_the_same_name_starts_over` | R | passive/disk_io.rs |
+| `test_bad_rows_are_left_out_and_others_kept` | R | passive/disk_io.rs |
+| `test_rows_of_left_out_devices_are_not_converted_or_reported` | R | passive/disk_io.rs |
+| `test_a_broken_file_gives_nothing_and_clears_baselines` | R | passive/disk_io.rs |
+| `test_unreadable_file` | R | passive/disk_io.rs |
+| `test_no_physical_disk_is_not_detected_not_an_error` | R | passive/disk_io.rs |
+| `test_changing_the_output_does_not_touch_the_baseline` | R | passive/disk_io.rs |
+| `test_is_physical_follows_the_sysfs_link` | R | passive/disk_io.rs |
+| `test_real_host_reading` | R | passive/disk_io.rs |
+| `test_changed_device_number_rechecks_classification` | R | passive/disk_io.rs |
+| `test_missing_sysfs_entry_is_retried_while_diskstats_name_remains` | R | passive/disk_io.rs |
+| `test_file_failure_discards_classification_cache` | R | passive/disk_io.rs |
+| `test_a_failed_lookup_is_reported_and_retried` | R | passive/disk_io.rs (a readlink that fails with EINVAL; the reason mapping is sysfs.rs reasons_of_os_errors) |
+| `test_many_devices_one_read_and_capped_issues` | R | passive/disk_io.rs many_devices_and_capped_issues (one read per collection by construction) |
 | `test_an_unexpected_error_clears_the_baseline_and_is_raised` | P | Python exception path: the Rust sample has no exception to raise |
-| `test_on_unless_disabled` | R | passive.rs on_unless_disabled_and_disabled_never_reads; main.rs passes the [disk_io] flag |
-| `test_disabled_never_reads` | R | passive.rs on_unless_disabled_and_disabled_never_reads |
+| `test_on_unless_disabled` | R | passive/disk_io.rs on_unless_disabled_and_disabled_never_reads; main.rs passes the [disk_io] flag |
+| `test_disabled_never_reads` | R | passive/disk_io.rs on_unless_disabled_and_disabled_never_reads |
 | `test_shipped_ini_matches_the_default` | G | config_fixture (the shipped platmon.ini) |
-| `test_direct_collect_without_disk_io_is_unchanged` | R | passive.rs on_unless_disabled_and_disabled_never_reads |
+| `test_direct_collect_without_disk_io_is_unchanged` | R | passive/disk_io.rs on_unless_disabled_and_disabled_never_reads |
 | `test_service_publishes_rates_with_their_read` | G | runtime provenance (all records check out), core (published) |
 | `test_disk_failure_keeps_the_core_going` | G | runtime core (an optional group error, core listed: degraded) |
 | `test_disk_read_counts_for_the_data_age` | G | runtime provenance |
@@ -195,29 +195,29 @@ R 20, P 2, X 1
 
 | test | mark | where |
 | --- | --- | --- |
-| `test_warmup_then_rates_over_the_observed_window` | R | passive.rs |
-| `test_rate_uses_the_read_start_and_integer_ns` | R | passive.rs |
-| `test_wall_clock_is_not_used` | R | passive.rs |
-| `test_any_counter_going_down_gives_no_rate_and_a_new_baseline` | R | passive.rs |
-| `test_gap_boundary_and_bad_intervals` | R | passive.rs |
-| `test_interfaces_come_go_and_are_renamed_or_reindexed` | R | passive.rs |
-| `test_namespace_change_restarts_every_baseline` | R | passive.rs |
-| `test_identity_lookup_failures_keep_counters_without_rates` | R | passive.rs |
-| `test_bad_rows_are_left_out_and_others_kept` | R | passive.rs |
-| `test_a_malformed_duplicate_still_makes_the_name_ambiguous` | R | passive.rs |
-| `test_bad_rows_in_the_counters_report_and_keep_the_rest` | R | passive.rs |
-| `test_a_broken_file_gives_nothing_and_clears_baselines` | R | passive.rs |
-| `test_unreadable_file` | R | passive.rs |
-| `test_an_empty_list_is_not_a_broken_file` | R | passive.rs |
-| `test_changing_the_output_does_not_touch_the_baseline` | R | passive.rs |
-| `test_real_host_reading` | R | passive.rs |
-| `test_namespace_a_b_a_and_a_failure_in_between` | R | passive.rs |
-| `test_the_namespace_id_is_kept_per_instance` | R | passive.rs |
-| `test_counter_accepts_exactly_what_it_did` | R | passive.rs |
-| `test_many_interfaces_one_read_and_capped_issues` | R | passive.rs many_interfaces_and_capped_issues (one read per collection by construction) |
+| `test_warmup_then_rates_over_the_observed_window` | R | passive/network.rs |
+| `test_rate_uses_the_read_start_and_integer_ns` | R | passive/network.rs |
+| `test_wall_clock_is_not_used` | R | passive/network.rs |
+| `test_any_counter_going_down_gives_no_rate_and_a_new_baseline` | R | passive/network.rs |
+| `test_gap_boundary_and_bad_intervals` | R | passive/network.rs |
+| `test_interfaces_come_go_and_are_renamed_or_reindexed` | R | passive/network.rs |
+| `test_namespace_change_restarts_every_baseline` | R | passive/network.rs |
+| `test_identity_lookup_failures_keep_counters_without_rates` | R | passive/network.rs |
+| `test_bad_rows_are_left_out_and_others_kept` | R | passive/network.rs |
+| `test_a_malformed_duplicate_still_makes_the_name_ambiguous` | R | passive/network.rs |
+| `test_bad_rows_in_the_counters_report_and_keep_the_rest` | R | passive/network.rs |
+| `test_a_broken_file_gives_nothing_and_clears_baselines` | R | passive/network.rs |
+| `test_unreadable_file` | R | passive/network.rs |
+| `test_an_empty_list_is_not_a_broken_file` | R | passive/network.rs |
+| `test_changing_the_output_does_not_touch_the_baseline` | R | passive/network.rs |
+| `test_real_host_reading` | R | passive/network.rs |
+| `test_namespace_a_b_a_and_a_failure_in_between` | R | passive/network.rs |
+| `test_the_namespace_id_is_kept_per_instance` | R | passive/network.rs |
+| `test_counter_accepts_exactly_what_it_did` | R | passive/mod.rs |
+| `test_many_interfaces_one_read_and_capped_issues` | R | passive/network.rs many_interfaces_and_capped_issues (one read per collection by construction) |
 | `test_an_unexpected_error_clears_the_baseline_and_is_raised` | P | Python exception path: the Rust sample has no exception to raise |
-| `test_namespace_is_looked_up_every_time_and_hashed_once` | P | Python's patched namespace_id; the lookup on every reading is passive.rs namespace_a_b_a_and_a_failure_in_between, the id kept per (dev, ino) is Network.ns |
-| `test_same_inode_on_another_device_is_another_namespace` | X | a test cannot make a file with a given inode on another device; namespace_id hashes both (passive.rs netns_id_matches_python) |
+| `test_namespace_is_looked_up_every_time_and_hashed_once` | P | Python's patched namespace_id; the lookup on every reading is passive/network.rs namespace_a_b_a_and_a_failure_in_between, the id kept per (dev, ino) is Network.ns |
+| `test_same_inode_on_another_device_is_another_namespace` | X | a test cannot make a file with a given inode on another device; namespace_id hashes both (passive/network.rs netns_id_matches_python) |
 
 ## `tests/collector/test_network_integration.py`
 
@@ -225,16 +225,16 @@ R 8, G 11, P 3
 
 | test | mark | where |
 | --- | --- | --- |
-| `test_on_unless_disabled_and_kept_by_the_service` | R | passive.rs network_on_unless_disabled_and_never_read_when_off; main.rs passes the [network] flag |
-| `test_disabled_never_reads` | R | passive.rs network_on_unless_disabled_and_never_read_when_off |
+| `test_on_unless_disabled_and_kept_by_the_service` | R | passive/network.rs network_on_unless_disabled_and_never_read_when_off; main.rs passes the [network] flag |
+| `test_disabled_never_reads` | R | passive/network.rs network_on_unless_disabled_and_never_read_when_off |
 | `test_bad_network_config_is_refused` | R | config.rs network_section; config_fixture |
 | `test_network_default_is_on` | R | config.rs network_section |
-| `test_direct_collect_without_network_is_unchanged` | R | passive.rs network_on_unless_disabled_and_never_read_when_off |
-| `test_direct_collect_with_network_has_no_read_time` | R | passive.rs network_on_unless_disabled_and_never_read_when_off |
+| `test_direct_collect_without_network_is_unchanged` | R | passive/network.rs network_on_unless_disabled_and_never_read_when_off |
+| `test_direct_collect_with_network_has_no_read_time` | R | passive/network.rs network_on_unless_disabled_and_never_read_when_off |
 | `test_service_publishes_rates_with_their_read` | G | runtime provenance (all records check out); fixture passive (rates) |
-| `test_network_failure_keeps_the_core_going` | G | runtime core (an optional group error: degraded); fixture passive_failures; logging once: passive.rs a_lasting_failure_is_logged_once |
+| `test_network_failure_keeps_the_core_going` | G | runtime core (an optional group error: degraded); fixture passive_failures; logging once: passive/network.rs a_lasting_failure_is_logged_once |
 | `test_unexpected_network_error_is_contained` | P | Python exception path (internal_error): the Rust sample has no exception to raise |
-| `test_core_failure_keeps_the_last_good_network_and_reads_nothing` | R | passive.rs a_core_failure_reads_no_network; the kept sample and the 503: runtime core (failed, the last good one is stale) |
+| `test_core_failure_keeps_the_last_good_network_and_reads_nothing` | R | passive/network.rs a_core_failure_reads_no_network; the kept sample and the 503: runtime core (failed, the last good one is stale) |
 | `test_a_dropped_slow_collection_still_is_the_next_baseline` | G | runtime core (dropped: stale, no sample); the counters' baseline is the collector's own, which the Sampler does not see |
 | `test_network_read_counts_for_the_data_age` | G | runtime provenance |
 | `test_a_bad_network_read_falls_back` | G | runtime provenance (a reversed span, a span of floats, a number whose read is outside, read records on another clock) |
@@ -246,7 +246,7 @@ R 8, G 11, P 3
 | `test_serializing_while_collecting` | G | runtime.rs readers_are_not_held_up_while_a_record_is_serialized; http.rs concurrent_reads_never_collect |
 | `test_http_answers_with_network` | G | runtime text; live_http.py (paths, types, Cache-Control, 404) |
 | `test_generic_callable_with_a_network_key_is_passed_through` | P | Python's Sampler takes any collect function |
-| `test_real_service_reading` | R | passive.rs real_service_reading |
+| `test_real_service_reading` | R | passive/network.rs real_service_reading |
 
 ## `tests/collector/test_npu.py`
 
@@ -269,16 +269,16 @@ R 10, G 1
 
 | test | mark | where |
 | --- | --- | --- |
-| `test_parse_some_and_full` | R | passive.rs |
-| `test_parse_refuses_other_formats` | R | passive.rs |
-| `test_all_three_with_cpu_full_left_out` | R | passive.rs |
-| `test_no_pressure_directory_opens_nothing` | R | passive.rs |
-| `test_one_unreadable_file_keeps_the_others` | R | passive.rs |
-| `test_all_unreadable_is_an_error_without_a_read` | R | passive.rs |
-| `test_the_read_spans_the_three_files` | R | passive.rs |
-| `test_disabled_reads_nothing` | R | passive.rs |
-| `test_real_host_pressure` | R | passive.rs |
-| `test_on_by_default_and_off_when_asked` | R | passive.rs disabled_reads_nothing; config_fixture (the enabled key) |
+| `test_parse_some_and_full` | R | passive/pressure.rs |
+| `test_parse_refuses_other_formats` | R | passive/pressure.rs |
+| `test_all_three_with_cpu_full_left_out` | R | passive/pressure.rs |
+| `test_no_pressure_directory_opens_nothing` | R | passive/pressure.rs |
+| `test_one_unreadable_file_keeps_the_others` | R | passive/pressure.rs |
+| `test_all_unreadable_is_an_error_without_a_read` | R | passive/pressure.rs |
+| `test_the_read_spans_the_three_files` | R | passive/pressure.rs |
+| `test_disabled_reads_nothing` | R | passive/pressure.rs |
+| `test_real_host_pressure` | R | passive/pressure.rs |
+| `test_on_by_default_and_off_when_asked` | R | passive/pressure.rs disabled_reads_nothing; config_fixture (the enabled key) |
 | `test_pressure_read_counts_for_the_data_age_and_falls_back_alone` | G | runtime provenance |
 
 ## `tests/collector/test_probe.py`
