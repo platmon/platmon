@@ -798,7 +798,8 @@ On `x86_64-pc-windows-msvc`:
   - `disk`: the volume Windows is on (`GetDiskFreeSpaceExW` on the Windows directory), as Linux's root
     filesystem.
   - `uptime`: the interrupt time, the same clock as the data age, two decimals as `/proc/uptime`.
-  - `model`: the firmware's `SystemProductName` (registry), else the host name; `system`: `os` from the
+  - `model`: the firmware's `SystemProductName` (registry), else its `BaseBoardProduct` (a default such as
+    "System Product Name" counts as none), else the host name; `system`: `os` from the
     registry's `ProductName` (corrected to "Windows 11" from build 22000, which it still calls Windows 10)
     and `DisplayVersion`, `kernel` major.minor.build.UBR, `arch` the machine's (not the binary's) named as
     uname names it, `hostname` the DNS host name.

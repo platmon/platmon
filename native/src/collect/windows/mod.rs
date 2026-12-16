@@ -277,7 +277,10 @@ impl Collector {
         let disk = timed(&mut required, "disk", disk_usage)?;
         let uptime = timed(&mut required, "uptime", crate::platform::boottime_ns).ok_or("uptime unreadable")?;
         let host = crate::platform::hostname();
-        let model = registry_text("HARDWARE\\DESCRIPTION\\System\\BIOS", "SystemProductName").filter(|m| !m.is_empty())
+        // the product, else the main board (a board sold on its own leaves the product unfilled), else the host
+        const BIOS: &str = "HARDWARE\\DESCRIPTION\\System\\BIOS";
+        let model = super::firmware_name(registry_text(BIOS, "SystemProductName"))
+            .or_else(|| super::firmware_name(registry_text(BIOS, "BaseBoardProduct")))
             .unwrap_or_else(|| host.clone());
 
         let mut s = Value::obj();

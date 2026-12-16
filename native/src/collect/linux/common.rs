@@ -314,7 +314,11 @@ pub fn collect(cpu: &mut CpuCounters, g: &mut Groups, req: &mut Required) -> Res
     let m = |k: &str| mem.iter().find(|(x, _)| x == k).map(|(_, v)| *v).ok_or(format!("meminfo: no {}", k));
     let model = match sysfs::read(&format!("{}/model", sysfs::device_tree()))?.filter(|s| !s.is_empty()) {
         Some(m) => m,
-        None => sysfs::read("/sys/class/dmi/id/product_name")?.filter(|s| !s.is_empty()).unwrap_or_else(platform::hostname),
+        // a PC: its product, else its main board (a board sold on its own leaves the product unfilled), else the host
+        None => match super::super::firmware_name(sysfs::read("/sys/class/dmi/id/product_name")?) {
+            Some(m) => m,
+            None => super::super::firmware_name(sysfs::read("/sys/class/dmi/id/board_name")?).unwrap_or_else(platform::hostname),
+        },
     };
 
     let mut s = Value::obj();
@@ -455,6 +459,21 @@ mod tests {
             let (p, board) = super::super::detect();
             assert_eq!((p, board == super::super::Board::Jetson), (platform, jetson));
         }
+    }
+
+    #[test]
+    fn a_pc_without_a_product_name_is_its_board() {
+        let root = Root::new(0);
+        root.required();
+        let model = |product: &str, board: &str| {
+            root.put("/sys/class/dmi/id/product_name", product);
+            root.put("/sys/class/dmi/id/board_name", board);
+            let mut c = super::super::Collector::new(5.0, [false; 3]);
+            c.collect().ok().unwrap().stats.get("model").unwrap().to_string(false)
+        };
+        assert_eq!(model("ThinkPad X1\n", "21HM\n"), r#""ThinkPad X1""#);
+        assert_eq!(model("System Product Name\n", "TUF GAMING B760M-PLUS WIFI\n"), r#""TUF GAMING B760M-PLUS WIFI""#);
+        assert_eq!(model("To be filled by O.E.M.\n", "Default string\n"), format!("{:?}", platform::hostname()));
     }
 
     #[test]
