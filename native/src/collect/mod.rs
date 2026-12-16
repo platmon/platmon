@@ -44,6 +44,15 @@ pub fn reason_value(reason: Option<&'static str>) -> Value {
     reason.map_or(Value::Null, Into::into)
 }
 
+/// A firmware (SMBIOS) name as the model, or None when it is empty or one of the defaults that boards sold on
+/// their own leave unfilled ("System Product Name", "To be filled by O.E.M.", ...).
+pub fn firmware_name(name: Option<String>) -> Option<String> {
+    const UNFILLED: [&str; 8] = ["system product name", "to be filled by o.e.m.", "default string", "not applicable",
+                                 "not specified", "o.e.m.", "none", "n/a"];
+    name.map(|n| n.trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string())
+        .filter(|n| !n.is_empty() && !UNFILLED.contains(&n.to_lowercase().as_str()))
+}
+
 /// CPU usage between two readings of per-CPU counters: {id: [user, nice, system, idle, iowait, irq,
 /// softirq, steal, ...]} in any one unit, idle and iowait counted as idle (common.CpuCounters).
 pub struct CpuCounters {
@@ -193,6 +202,16 @@ mod tests {
     use std::collections::BTreeMap;
 
     const S: i64 = 1_000_000_000;
+
+    #[test]
+    fn firmware_defaults_are_no_name() {
+        let name = |n: &str| firmware_name(Some(n.into()));
+        assert_eq!(name("TUF GAMING B760M-PLUS WIFI\0 "), Some("TUF GAMING B760M-PLUS WIFI".into()));
+        for unfilled in ["System Product Name", "To Be Filled By O.E.M.", "Default string", " ", "NOT SPECIFIED"] {
+            assert_eq!(name(unfilled), None, "{}", unfilled);
+        }
+        assert_eq!(firmware_name(None), None);
+    }
 
     fn reading(cores: &[(i64, &[i64])]) -> BTreeMap<i64, Vec<i64>> {
         cores.iter().map(|(n, c)| { let mut v = c.to_vec(); v.resize(v.len().max(8), 0); (*n, v) }).collect()
