@@ -148,15 +148,17 @@ fn tray_on_a_session_bus() {
     let all = call(&bus, &mut rd, &service, "org.freedesktop.DBus.Properties", "GetAll", &[Arg::Str(ITEM.into())]);
     assert_eq!(all.signature, "a{sv}");
     let text = String::from_utf8_lossy(&all.body);
-    for want in ["Category", "SystemServices", "Id", "platmon", "Status", "Active", "IconName", "dialog-information", "ToolTip",
-                 "(sa(iiay)ss)", "testhost — ok", "ItemIsMenu"] {
+    for want in ["Category", "SystemServices", "Id", "platmon", "Status", "Active", "IconName", "IconPixmap", "AttentionIconPixmap", "ToolTip",
+                 "(sa(iiay)ss)", "ItemIsMenu"] {
         assert!(text.contains(want), "GetAll lacks {}: {:?}", want, text);
     }
+    assert!(!text.contains("testhost") && !text.contains("— ok"), "this device's tray names neither itself nor ok: {:?}", text);
     assert!(!text.contains("Menu\0\x01o"), "no Menu property");
     let xml = call(&bus, &mut rd, &service, "org.freedesktop.DBus.Introspectable", "Introspect", &[]).strs()[0].clone();
     assert!(xml.contains(r#"<interface name="org.kde.StatusNotifierItem">"#));
     call(&bus, &mut rd, &service, "org.freedesktop.DBus.Peer", "Ping", &[]);
 
+    let ok_icon = get(&bus, &mut rd, &service, "IconPixmap");
     call(&bus, &mut rd, &service, ITEM, "Activate", &[Arg::I32(0), Arg::I32(0)]);
     let until = soon();
     while std::fs::read_to_string(&opened).unwrap_or_default().trim() != format!("http://127.0.0.1:{}/", port) {
@@ -169,7 +171,7 @@ fn tray_on_a_session_bus() {
     let until = Instant::now() + Duration::from_secs(15);
     next(&mut rd, until, "NewIcon", |m| m.kind == dbus::SIGNAL && m.member.as_deref() == Some("NewIcon"));
     next(&mut rd, until, "NewToolTip", |m| m.kind == dbus::SIGNAL && m.member.as_deref() == Some("NewToolTip"));
-    assert!(get(&bus, &mut rd, &service, "IconName").contains("network-offline"));
+    assert_ne!(get(&bus, &mut rd, &service, "IconPixmap"), ok_icon, "not reachable's icon");
     let tip = get(&bus, &mut rd, &service, "ToolTip");
     assert!(tip.contains("not reachable") && tip.contains("is stale: no current data"), "{:?}", tip);
     drop(child);

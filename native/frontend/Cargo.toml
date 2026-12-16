@@ -15,7 +15,7 @@ libc = "=0.2.172"
 
 [target.'cfg(windows)'.dependencies]
 # the command: the console's code page and Ctrl+C handler; the tray: its window, the notification-area icon,
-# ShellExecuteW and the Run value (Win32_Foundation, Win32_Graphics_Gdi for WNDCLASSEXW, LibraryLoader, Registry,
+# ShellExecuteW and the Run value (Win32_Foundation, Win32_Graphics_Gdi for WNDCLASSEXW and the icon's bitmaps, LibraryLoader, Registry,
 # Shell, WindowsAndMessaging); see ../Cargo.toml for the crate
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi",
                                                  "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Registry",

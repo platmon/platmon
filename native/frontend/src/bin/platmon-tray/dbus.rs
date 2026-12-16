@@ -28,8 +28,9 @@ const MAX_MESSAGE: usize = 128 << 20;
 const BUS: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
 
-/// A value to write (the types the tray was specified with; not all are sent). ToolTip is StatusNotifierItem's
-/// (icon name, pixmaps, title, text), pixmaps always empty.
+/// A value to write (the types the tray was specified with; not all are sent). Pixmaps is StatusNotifierItem's
+/// a(iiay): width, height and ARGB32 pixels in network byte order. ToolTip is its (icon name, pixmaps, title,
+/// text), pixmaps always empty.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(dead_code)] // Byte, I64, Path and Strs: written and tested, not sent by the item
 pub enum Arg {
@@ -44,6 +45,7 @@ pub enum Arg {
     Var(Box<Arg>),
     Strs(Vec<String>),
     Dict(Vec<(String, Arg)>),
+    Pixmaps(Vec<(i32, i32, Vec<u8>)>),
     ToolTip(String, String, String),
 }
 
@@ -61,6 +63,7 @@ impl Arg {
             Arg::Var(_) => "v",
             Arg::Strs(_) => "as",
             Arg::Dict(_) => "a{sv}",
+            Arg::Pixmaps(_) => "a(iiay)",
             Arg::ToolTip(..) => "(sa(iiay)ss)",
         }
     }
@@ -83,6 +86,12 @@ impl Arg {
                 put_str(w, k);
                 put_sig(w, a.sig());
                 a.write(w);
+            }),
+            Arg::Pixmaps(v) => array(w, 8, |w| for (width, height, data) in v {
+                pad(w, 8);
+                Arg::I32(*width).write(w);
+                Arg::I32(*height).write(w);
+                array(w, 1, |w| w.extend_from_slice(data));
             }),
             Arg::ToolTip(icon, title, text) => {
                 pad(w, 8);
@@ -504,6 +513,13 @@ mod tests {
                        0, 0, 0, 0, 0, 0, 0, 0, // a(iiay): length 0, padding to its (iiay) elements even when empty
                        1, 0, 0, 0, b'T', 0, 0, 0, 1, 0, 0, 0, b'x', 0]);
         assert_eq!(Arg::ToolTip(String::new(), String::new(), String::new()).sig(), "(sa(iiay)ss)");
+
+        let mut w = vec![1];
+        Arg::Pixmaps(vec![(1, 1, vec![0xff, 1, 2, 3]), (2, 1, vec![9; 8])]).write(&mut w);
+        assert_eq!(w, [1, 0, 0, 0, 36, 0, 0, 0, // the array's length (from its first element), already 8-aligned
+                       1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0xff, 1, 2, 3, // (1, 1, 4 bytes), ending 8-aligned
+                       2, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9]);
+        assert_eq!(Arg::Pixmaps(vec![]).sig(), "a(iiay)");
     }
 
     #[test]

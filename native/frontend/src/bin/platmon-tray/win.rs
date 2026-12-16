@@ -1,4 +1,5 @@
-//! The tray icon on Windows: Shell_NotifyIconW with the system's stock icons, owned by a hidden window. Not a
+//! The tray icon on Windows: Shell_NotifyIconW with platmon's icon (icon.rs) at the small-icon size, the system's
+//! stock icons only if it cannot be made, owned by a hidden window. Not a
 //! message-only window (HWND_MESSAGE): those never get broadcasts, and TaskbarCreated (Explorer restarted, or
 //! started after the tray at login) is one; the icon is added again then. A left click or Enter opens the web
 //! page. --autostart writes the user's Run value (the MSI's machine-wide one is separate).
@@ -6,16 +7,17 @@ use crate::{Level, Shown, TIP_UNITS};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
 use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
 use windows_sys::Win32::UI::Shell::{ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
                                     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4};
-use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LoadIconW, PostMessageW,
-                                                  PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, IDI_ERROR, IDI_INFORMATION,
-                                                  IDI_QUESTION, IDI_WARNING, MSG, SW_SHOWNORMAL, WM_APP, WM_DESTROY, WM_ENDSESSION,
-                                                  WNDCLASSEXW,
-                                                  WS_EX_TOOLWINDOW, WS_OVERLAPPED};
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
+                                                  GetSystemMetrics, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassExW,
+                                                  RegisterWindowMessageW, HICON, ICONINFO, IDI_ERROR, IDI_INFORMATION, IDI_QUESTION,
+                                                  IDI_WARNING, MSG, SM_CXSMICON, SW_SHOWNORMAL, WM_APP, WM_DESTROY, WM_ENDSESSION,
+                                                  WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED};
 
 /// The icon's messages to the window (uCallbackMessage).
 const CALLBACK: u32 = WM_APP + 1;
@@ -29,6 +31,9 @@ static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
 static URL: OnceLock<String> = OnceLock::new();
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+/// platmon's icon for each level, in LEVELS' order, made once (a null handle: it could not be made).
+static ICONS: OnceLock<[usize; 4]> = OnceLock::new();
+const LEVELS: [Level; 4] = [Level::Ok, Level::Warning, Level::Critical, Level::Down];
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -73,18 +78,47 @@ pub fn autostart(command: Option<&str>) -> Result<String, String> {
     }
 }
 
+/// platmon's icon for level at size × size pixels: a top-down 32-bit color bitmap with its alpha, and an empty
+/// mask (the alpha decides); null when GDI refuses.
+unsafe fn make_icon(level: Level, size: usize) -> HICON {
+    let header = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: size as i32, biHeight: -(size as i32),
+                                    biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..Default::default() };
+    let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+    let mut bits = std::ptr::null_mut();
+    let color = CreateDIBSection(std::ptr::null_mut(), &info, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+    if color.is_null() || bits.is_null() {
+        return std::ptr::null_mut();
+    }
+    let pixels = crate::icon::pixels(level, size); // 0xAARRGGBB: B, G, R, A in memory, as the DIB has them
+    std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u32>(), pixels.len());
+    let mask_bits = vec![0u8; size.div_ceil(16) * 2 * size]; // 1 bit a pixel, rows padded to 16 bits
+    let mask = CreateBitmap(size as i32, size as i32, 1, 1, mask_bits.as_ptr().cast());
+    let info = ICONINFO { fIcon: 1, hbmMask: mask, hbmColor: color, ..Default::default() };
+    let icon = if mask.is_null() { std::ptr::null_mut() } else { CreateIconIndirect(&info) }; // copies both bitmaps
+    DeleteObject(color);
+    if !mask.is_null() {
+        DeleteObject(mask);
+    }
+    icon
+}
+
 /// Adds, changes or removes the icon as SHOWN has it.
 unsafe fn notify(hwnd: HWND, action: u32) -> bool {
     let Some(shown) = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
     let mut d = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1,
                                   uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP, uCallbackMessage: CALLBACK, ..Default::default() };
-    let stock = match shown.level {
-        Level::Ok => IDI_INFORMATION,
-        Level::Warning => IDI_WARNING,
-        Level::Critical => IDI_ERROR,
-        Level::Down => IDI_QUESTION,
+    let made = ICONS.get().map_or(0, |icons| icons[LEVELS.iter().position(|l| *l == shown.level).unwrap()]);
+    d.hIcon = if made != 0 {
+        made as HICON
+    } else {
+        let stock = match shown.level {
+            Level::Ok => IDI_INFORMATION,
+            Level::Warning => IDI_WARNING,
+            Level::Critical => IDI_ERROR,
+            Level::Down => IDI_QUESTION,
+        };
+        LoadIconW(std::ptr::null_mut(), stock)
     };
-    d.hIcon = LoadIconW(std::ptr::null_mut(), stock);
     let tip: Vec<u16> = shown.tip(TIP_UNITS).encode_utf16().collect();
     d.szTip[..tip.len()].copy_from_slice(&tip); // at most 127 units: the terminator stays 0
     let ok = Shell_NotifyIconW(action, &d) != 0;
@@ -153,6 +187,8 @@ pub fn run(addr: &str) -> ! {
             fail("cannot create the window");
         }
         WINDOW.store(hwnd as usize, Ordering::Relaxed);
+        let size = GetSystemMetrics(SM_CXSMICON).max(16) as usize; // the notification area's icon size
+        let _ = ICONS.set(LEVELS.map(|l| make_icon(l, size) as usize)); // kept for the process's life
         notify(hwnd, NIM_ADD); // may fail before Explorer runs; TaskbarCreated adds it then
         let addr = addr.to_string();
         std::thread::spawn(move || crate::watch(&addr, |shown| {

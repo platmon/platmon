@@ -15,10 +15,12 @@ platmon-tray \- show the state of a platmon service as a tray icon
 platmon-tray shows the state of a running platmon service as an icon in the
 desktop's tray: ok, warning, critical or not reachable, with the same levels
 as the web page and the platmon command.
+The icon is platmon's, its cursor green, amber or red for ok, warning or
+critical, all grey when not reachable.
 The default host is localhost and the default port is 9797.
 .PP
-The tooltip names the host and the state. When all is well it shows the CPU
-and memory use and the hottest temperature; otherwise up to three readings
+The tooltip names platmon, the state unless it is ok, and the device unless it
+is this one. When all is well it shows the CPU and memory use and the hottest temperature; otherwise up to three readings
 that need attention, critical ones first.
 Not reachable means the service does not answer, or has no current data
 (starting or stale).

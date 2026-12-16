@@ -1,11 +1,11 @@
 //! The tray icon on Linux: a StatusNotifierItem (freedesktop's draft, as KDE, XFCE, Cinnamon and GNOME's
 //! AppIndicator extension read it) on the session bus, through dbus.rs. The object /StatusNotifierItem with
-//! its properties (theme icon names, no pixmaps; no Menu), Activate opening the web page, the Properties,
+//! its properties (platmon's icon as pixmaps, icon.rs, and no theme icon name; no Menu), Activate opening the web page, the Properties,
 //! Introspectable and Peer interfaces, and the New* signals when what it shows changes. Registered with the
 //! StatusNotifierWatcher, again whenever the watcher's name gets a new owner (a restarted panel).
 use crate::dbus::{self, Arg, Bus, Message};
 use crate::{Level, Shown};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM: &str = "org.kde.StatusNotifierItem";
@@ -23,7 +23,9 @@ const XML: &str = r#"<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Int
     <property name="Title" type="s" access="read"/>
     <property name="Status" type="s" access="read"/>
     <property name="IconName" type="s" access="read"/>
+    <property name="IconPixmap" type="a(iiay)" access="read"/>
     <property name="AttentionIconName" type="s" access="read"/>
+    <property name="AttentionIconPixmap" type="a(iiay)" access="read"/>
     <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
     <property name="ItemIsMenu" type="b" access="read"/>
     <method name="Activate"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
@@ -53,14 +55,17 @@ const ROOT_XML: &str = r#"<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Objec
 <node><node name="StatusNotifierItem"/></node>
 "#;
 
-/// The freedesktop icon theme's names (Icon Naming Specification, status icons), present in every theme.
-pub fn icon(level: Level) -> &'static str {
-    match level {
-        Level::Ok => "dialog-information",
-        Level::Warning => "dialog-warning",
-        Level::Critical => "dialog-error",
-        Level::Down => "network-offline",
-    }
+/// The sizes drawn for the host to choose from: panels from 16 to 64 pixels high.
+const SIZES: [usize; 6] = [16, 22, 24, 32, 48, 64];
+
+/// platmon's icon for level at every size, drawn once.
+fn pixmaps(level: Level) -> Arg {
+    static DRAWN: [OnceLock<Vec<(i32, i32, Vec<u8>)>>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    let i = match level { Level::Ok => 0, Level::Warning => 1, Level::Critical => 2, Level::Down => 3 };
+    Arg::Pixmaps(DRAWN[i].get_or_init(|| SIZES.iter().map(|&n| {
+        let data = crate::icon::pixels(level, n).iter().flat_map(|p| p.to_be_bytes()).collect(); // ARGB32, network order
+        (n as i32, n as i32, data)
+    }).collect()).clone())
 }
 
 fn status(level: Level) -> &'static str {
@@ -74,16 +79,18 @@ pub fn properties(s: &Shown) -> Vec<(String, Arg)> {
          ("Id".into(), str("platmon")),
          ("Title".into(), str("platmon")),
          ("Status".into(), str(status(s.level))),
-         ("IconName".into(), str(icon(s.level))),
-         ("AttentionIconName".into(), str(icon(s.level))),
-         ("ToolTip".into(), Arg::ToolTip(icon(s.level).into(), s.title.clone(), s.text.clone())),
+         ("IconName".into(), str("")), // empty: hosts take a theme's icon over the pixmaps
+         ("IconPixmap".into(), pixmaps(s.level)),
+         ("AttentionIconName".into(), str("")),
+         ("AttentionIconPixmap".into(), pixmaps(s.level)),
+         ("ToolTip".into(), Arg::ToolTip(String::new(), s.title.clone(), s.text.clone())),
          ("ItemIsMenu".into(), Arg::Bool(false))]
 }
 
 /// The signals for a change from old to new: NewIcon and NewAttentionIcon, NewStatus, NewToolTip.
 pub fn signals(old: &Shown, new: &Shown) -> Vec<(&'static str, Vec<Arg>)> {
     let mut out = Vec::new();
-    if icon(old.level) != icon(new.level) {
+    if old.level != new.level {
         out.push(("NewIcon", vec![]));
         out.push(("NewAttentionIcon", vec![]));
     }
@@ -214,8 +221,14 @@ mod tests {
         let p = properties(&shown(Level::Critical, "CPU 95.0 %"));
         let get = |k: &str| p.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap();
         assert_eq!(get("Status"), Arg::Str("NeedsAttention".into()));
-        assert_eq!(get("IconName"), Arg::Str("dialog-error".into()));
-        assert_eq!(get("ToolTip"), Arg::ToolTip("dialog-error".into(), "orin — ok".into(), "CPU 95.0 %".into()));
+        assert_eq!(get("IconName"), Arg::Str("".into()));
+        let Arg::Pixmaps(icons) = get("IconPixmap") else { panic!() };
+        assert_eq!(icons.iter().map(|(w, h, d)| (*w, *h, d.len())).collect::<Vec<_>>(),
+                   SIZES.iter().map(|&n| (n as i32, n as i32, n * n * 4)).collect::<Vec<_>>());
+        let p32 = &icons[3].2;
+        assert_eq!(p32[(26 * 32 + 24) * 4..][..4], [0xff, 0xf4, 0x70, 0x67], "the cursor in the critical color, A R G B");
+        assert_eq!(get("AttentionIconPixmap"), get("IconPixmap"));
+        assert_eq!(get("ToolTip"), Arg::ToolTip("".into(), "orin — ok".into(), "CPU 95.0 %".into()));
         assert_eq!(get("Category"), Arg::Str("SystemServices".into()));
         assert_eq!(get("ItemIsMenu"), Arg::Bool(false));
         assert!(p.iter().all(|(n, _)| n != "Menu"));

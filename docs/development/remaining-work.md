@@ -399,8 +399,8 @@ data (the web page, the `platmon` command, the tray) is a frontend, in one packa
 | State | Not reachable when the service does not answer or is `stale`/`starting`; critical or warning from `attention()`, warning also when `degraded` | The same levels as the web page and the command |
 | Tooltip | When ok `CPU 23% · RAM 41% · 52°C`; otherwise up to three attention entries, critical first | Fits Windows's 128 characters |
 | Language | Rust, a third binary of `native/` sharing the command's code | No Python on Windows; a few MiB resident instead of about 18–20 MiB (Python measured, Rust not yet) |
-| Linux | StatusNotifierItem over D-Bus written on `UnixStream`, `IconName` (theme icons), exits quietly without a `StatusNotifierWatcher` | No D-Bus crate or jeepney; GTK, libappindicator, pystray and Qt are LGPL or GPL |
-| Windows | `Shell_NotifyIcon` through `windows-sys`, the system's stock icons | Only two more `windows-sys` features |
+| Linux | StatusNotifierItem over D-Bus written on `UnixStream`, platmon's icon drawn as `IconPixmap` (theme icons until 2026-12-16), exits quietly without a `StatusNotifierWatcher` | No D-Bus crate or jeepney; GTK, libappindicator, pystray and Qt are LGPL or GPL |
+| Windows | `Shell_NotifyIcon` through `windows-sys`, platmon's icon drawn at the small-icon size (`CreateIconIndirect`; the system's stock icons until 2026-12-16, now only if it cannot be made) | Only two more `windows-sys` features; drawn in code (`icon.rs`), no image files or decoder |
 | Start | Linux: off, `platmon-tray --autostart` writes `~/.config/autostart`; Windows: on, the MSI's `Registry` table under HKLM `Run` | `platmon-frontend` is recommended by `platmon`, so Jetson's and Pi OS's desktops would start it unasked; the MSI has no dialogs and no custom actions |
 | Poll rate | `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s | About 0.03 percentage points of a core on the server (0.6–1.5 ms per request); measured on the Orin's desktop before release |
 | Scope | Read-only, this host | The HTTP frontend is read-only GET; several hosts belong with platmon-hub |
@@ -445,8 +445,8 @@ or Jetson GNOME, the Windows laptop and desktop.
    - KDE Plasma, and Ubuntu's or the Jetson's GNOME with the AppIndicator extension: the icon, the
      tooltip, a click reaching `Activate` (unchecked under GNOME's extension without a menu), a restarted
      panel;
-   - the Windows laptop and desktop: the icon and tooltip, the stock icons, a click, Explorer restarted,
-     the MSI's login start, an MSI upgrade with the tray running (Restart Manager closing it), logoff;
+   - the Windows laptop and desktop: the icon and tooltip, platmon's icon in each state, a click,
+     Explorer restarted, the MSI's login start, an MSI upgrade with the tray running (Restart Manager closing it), logoff;
    - the tray's CPU and memory on the Orin's desktop, and the server's cost of its requests, against
      [budget.md](../performance/budget.md).
 
