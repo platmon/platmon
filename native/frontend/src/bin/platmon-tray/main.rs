@@ -16,6 +16,7 @@
 
 #[cfg(unix)]
 mod dbus;
+mod icon;
 #[cfg(unix)]
 mod sni;
 #[cfg(windows)]
@@ -70,7 +71,8 @@ impl Level {
     }
 }
 
-/// What the icon shows: its level, a title (the host and the state) and the tooltip's text.
+/// What the icon shows: its level, a title ("platmon", another device's name, a state other than ok) and the
+/// tooltip's text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     pub level: Level,
@@ -101,8 +103,27 @@ fn fit_utf16(text: &str, units: usize) -> String {
     out + "…"
 }
 
+/// This device's service (the default, or a loopback address given): its tray needs no name.
+fn local(addr: &str) -> bool {
+    let host = addr.rsplit_once(':').map_or(addr, |(h, _)| h);
+    matches!(host, "localhost" | "[::1]") || host.starts_with("127.")
+}
+
+/// The tooltip's first line: platmon, the device's name when it is another device, and the state unless it is
+/// ok (the icon says ok; the web page and the command too name only what is not).
+fn title(addr: &str, name: &str, level: Level) -> String {
+    let mut t = String::from("platmon");
+    if !local(addr) {
+        t = format!("{} · {}", t, name);
+    }
+    if level != Level::Ok {
+        t = format!("{} — {}", t, level.word());
+    }
+    t
+}
+
 fn down(addr: &str, why: String) -> Shown {
-    Shown { level: Level::Down, title: format!("{} — {}", addr, Level::Down.word()), text: why }
+    Shown { level: Level::Down, title: title(addr, addr, Level::Down), text: why }
 }
 
 /// Before the first answer.
@@ -148,7 +169,7 @@ fn assess(addr: &str, state: &str, levels: Option<&Value>, stats: &Value, obs: O
         }
         lines.join("\n")
     };
-    Shown { level, title: format!("{} — {}", name, level.word()), text }
+    Shown { level, title: title(addr, &name, level), text }
 }
 
 /// /api/observations at most every 60 s; never again after a 404 (a server without it).
@@ -370,7 +391,8 @@ mod tests {
     #[test]
     fn ok_shows_the_readings() {
         let s = assess("localhost:9797", "ready", None, &parse(STATS).unwrap(), None);
-        assert_eq!(s, Shown { level: Level::Ok, title: "orin — ok".into(), text: "CPU 23% · RAM 41% · 52°C".into() });
+        assert_eq!(s, Shown { level: Level::Ok, title: "platmon".into(), text: "CPU 23% · RAM 41% · 52°C".into() });
+        assert_eq!(assess("orin.local:9797", "ready", None, &parse(STATS).unwrap(), None).title, "platmon · orin");
     }
 
     #[test]
@@ -380,7 +402,7 @@ mod tests {
         let levels = parse(r#"{"memory": [40, 95], "cpu": [10, 20], "temperature": null}"#).unwrap();
         let s = assess("h:1", "ready", Some(&levels), &stats, None);
         assert_eq!(s.level, Level::Critical);
-        assert_eq!(s.title, "orin — critical");
+        assert_eq!(s.title, "platmon · orin — critical");
         assert_eq!(s.text, "CPU 23.2 %\nRAM 41.0 %");
         let s = assess("h:1", "ready", Some(&parse(r#"{"memory": [40, 95]}"#).unwrap()), &stats, None);
         assert_eq!((s.level, s.text.as_str()), (Level::Warning, "RAM 41.0 %"));
@@ -390,7 +412,7 @@ mod tests {
     fn degraded_is_a_warning_and_more_than_three_are_counted() {
         let stats = parse(r#"{"cpu": [], "memory": {}, "disk": {}, "collectors": {"gpu": {"state": "error"}}}"#).unwrap();
         let s = assess("h:1", "degraded", None, &stats, None);
-        assert_eq!(s, Shown { level: Level::Warning, title: "h:1 — warning".into(), text: "Collection: gpu error".into() });
+        assert_eq!(s, Shown { level: Level::Warning, title: "platmon · h:1 — warning".into(), text: "Collection: gpu error".into() });
         let hot = parse(r#"{"cpu": [], "memory": {}, "disk": {}, "temperature": {"a": 91, "b": 92, "c": 85, "d": 95}}"#).unwrap();
         let s = assess("h:1", "ready", None, &hot, None);
         assert_eq!(s.level, Level::Critical);
@@ -403,6 +425,15 @@ mod tests {
             "data": {"batteries": [{"name": "BAT0", "percent": 8}]}}}}"#).unwrap();
         let s = assess("h:1", "ready", None, &parse(STATS).unwrap(), Some(&obs));
         assert_eq!((s.level, s.text.as_str()), (Level::Critical, "BAT0 8 %"));
+    }
+
+    #[test]
+    fn titles_name_another_device_and_a_state_other_than_ok() {
+        assert_eq!(title("127.0.0.1:9797", "orin", Level::Warning), "platmon — warning");
+        assert_eq!(title("[::1]:9797", "orin", Level::Ok), "platmon");
+        assert_eq!(title("192.168.55.53:9797", "orin", Level::Critical), "platmon · orin — critical");
+        assert_eq!(waiting("localhost:9797").title, "platmon — not reachable");
+        assert_eq!(waiting("orin:9797").title, "platmon · orin:9797 — not reachable");
     }
 
     #[test]

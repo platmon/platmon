@@ -144,9 +144,13 @@ platmon-tray --no-autostart      # remove that login entry
 - **State:** not reachable when the service does not answer or has no current data (`starting`,
   `stale`); critical when **Needs attention** has a critical entry; warning when it has a warning entry
   or the service is `degraded`; otherwise ok.
-- **Tooltip:** the host name and the state, then, when ok, a reading line such as
-  `CPU 23% · RAM 41% · 52°C` (mean CPU, memory, hottest temperature); otherwise up to three
-  attention entries, critical first. It fits Windows's 128-character limit.
+- **Icon:** platmon's icon (the favicon's "p" and cursor), drawn at the size the tray asks for. The
+  cursor takes the state's color: green ok, amber warning, red critical; not reachable greys the "p"
+  and the cursor.
+- **Tooltip:** platmon, then the state when it is not ok (`platmon — warning`); for another device
+  its name too (`platmon · orin — warning`). Then, when ok, a reading line such as
+  `CPU 23% · RAM 41% · 52°C` (mean CPU, memory, hottest temperature); otherwise up to three attention
+  entries, critical first. It fits Windows's 128-character limit.
 - **Click:** opens `http://host:port/` in the default browser (`xdg-open` on Linux). No menu.
 - **Requests:** `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s (about
   0.22 requests/s); read-only, it never controls the service. Several hosts belong in platmon-hub.
