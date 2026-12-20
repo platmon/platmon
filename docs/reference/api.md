@@ -377,7 +377,8 @@ the battery observation's latest reading: see [battery.md](battery.md#battery-po
   `interval_ms`: a 1 s interval suits a run of tens of seconds or more, not a burst within one interval.
   `counter`: the difference of a counter read from the hardware (RAPL), between the same reads; exact
   between collections, so only the window's two ends are as coarse as the interval. A battery's total is
-  `integrated` between the battery group's own reads, so it moves once per `[battery] interval`.
+  `integrated` between the battery group's own reads, so it and its `covered_s` move together, once per
+  `[battery] interval`.
 - `covered_s`: the time the total covers. `gaps`: how many times it did not join two reads. A failed or
   dropped collection, a reading missing from a snapshot, or two reads further apart than
   `max(3 × interval, 5 s)` is a gap: the total and `covered_s` stay as they were, never bridged by a guess.

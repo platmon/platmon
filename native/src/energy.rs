@@ -11,8 +11,16 @@ struct Track {
     since: f64,
     covered_ns: i64,
     gaps: i64,
-    /// the last read (elapsed ns, watts, counter joules); None after a gap, so the next read starts a new segment
-    last: Option<(i64, f64, Option<f64>)>,
+    /// the last read (elapsed ns, watts, counter); None after a gap, so the next read starts a new segment
+    last: Option<(i64, f64, Option<Counter>)>,
+}
+
+/// A collector's running total: its joules, and the seconds they cover where the collector integrated
+/// them itself (a battery, which moves only at its own reads); None: the time between collections.
+#[derive(Clone, Copy)]
+struct Counter {
+    joules: f64,
+    covered_s: Option<f64>,
 }
 
 #[derive(Default)]
@@ -67,9 +75,13 @@ impl Energy {
             let read = m.and_then(|m| m.get("read")).filter(|r| !r.is_null());
             let mid = read.and_then(|r| Some((number(r.get("started_offset_ms")?)? + number(r.get("completed_offset_ms")?)?) / 2.0));
             let at = started + mid.map_or(0, |ms| (ms * 1e6) as i64);
-            // a counter: its joules, or {"joules", "method"} for one the collector integrated itself (a battery)
+            // a counter: its joules, or {"joules", "method", "covered_s"} for one the collector integrated
+            // itself (a battery), whose joules and covered time move together at its own reads
             let entry = key.strip_prefix("power/").and_then(|k| counters.get(k));
-            let counter = entry.and_then(|c| number(c).or_else(|| c.get("joules").and_then(number)));
+            let counter = entry.and_then(|c| match number(c) {
+                Some(joules) => Some(Counter { joules, covered_s: None }),
+                None => Some(Counter { joules: number(c.get("joules")?)?, covered_s: c.get("covered_s").and_then(number) }),
+            });
             let method = match entry.and_then(|c| c.get("method")) {
                 Some(Value::Str(m)) => m.clone(),
                 _ if counter.is_some() => "counter".into(),
@@ -84,11 +96,15 @@ impl Energy {
             match t.last {
                 Some((t0, _, _)) if t0 == at => {} // this read started the track
                 Some((t0, w0, c0)) if at > t0 && at - t0 <= gap_ns => {
-                    t.joules += match (c0, counter) {
-                        (Some(c0), Some(c)) => (c - c0).max(0.0),
-                        _ => (w0 + w) / 2.0 * (at - t0) as f64 / 1e9,
+                    let (joules, covered_ns) = match (c0, counter) {
+                        (Some(c0), Some(c)) => (c.joules - c0.joules, match (c0.covered_s, c.covered_s) {
+                            (Some(a), Some(b)) => ((b - a) * 1e9).round() as i64,
+                            _ => at - t0,
+                        }),
+                        _ => ((w0 + w) / 2.0 * (at - t0) as f64 / 1e9, at - t0),
                     };
-                    t.covered_ns += at - t0;
+                    t.joules += joules.max(0.0);
+                    t.covered_ns += covered_ns.max(0);
                 }
                 _ => t.gaps += 1,
             }
@@ -204,15 +220,15 @@ mod tests {
     }
 
     #[test]
-    fn a_collector_integrated_total_keeps_its_method() {
+    fn a_collector_integrated_total_keeps_its_method_and_covered_time() {
+        // a battery read every 3 s, collections every second: joules and covered_s move together, at the reads
         let mut e = Energy::default();
-        for (at_s, joules) in [(10, 0.0), (11, 0.0), (12, 120.0)] {
+        for (at_s, joules, covered, want) in [(10, 0.0, 0.0, (0.0, 0.0)), (11, 0.0, 0.0, (0.0, 0.0)), (12, 0.0, 0.0, (0.0, 0.0)),
+                                              (13, 30.0, 3.0, (30.0, 3.0)), (14, 30.0, 3.0, (30.0, 3.0))] {
             let mut stats = parse(r#"{"power": {"battery BAT0": 10.0}, "power_scope": {}, "power_parent": {}}"#).unwrap();
-            let counters = parse(&format!(r#"{{"battery BAT0": {{"joules": {}, "method": "integrated"}}}}"#, joules)).unwrap();
+            let counters = parse(&format!(r#"{{"battery BAT0": {{"joules": {}, "method": "integrated", "covered_s": {}}}}}"#, joules, covered)).unwrap();
             e.add(&mut stats, &Value::obj(), &counters, at_s * S, at_s as f64, 5 * S);
-            if at_s == 12 {
-                assert_eq!(total(&stats), r#"{"battery BAT0":{"joules":120.0,"method":"integrated","since":10.0,"covered_s":2.0,"gaps":0}}"#);
-            }
+            assert_eq!(total(&stats), format!(r#"{{"battery BAT0":{{"joules":{:?},"method":"integrated","since":10.0,"covered_s":{:?},"gaps":0}}}}"#, want.0, want.1));
         }
     }
 }
