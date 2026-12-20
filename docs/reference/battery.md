@@ -101,7 +101,10 @@ in `power` ([api.md](api.md#power-scope)), so the energy totals and `platmon mea
   so the two are not added up. Its `sensor_meta` entry has `read: null` (the read was this group's, not the
   collection's) and does not count in the snapshot's `data_age_ms`.
 - Its energy total is `integrated` between this group's own reads (trapezoids at each observation), so it
-  moves once per `[battery] interval`, and stops at a charge, a stale observation or a restart.
+  moves once per `[battery] interval`. While the battery is not discharging (or the observation is stale),
+  the reading and its total are both left out of `power` and `energy`; when it discharges again the total
+  is back with the same `since`, its joules kept and one more `gaps`: the time in between is not counted.
+  A restart starts it again.
 
 **For a measurement**, lower the interval to its floor, 10 s:
 
