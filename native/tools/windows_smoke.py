@@ -139,8 +139,8 @@ def main(binary):
           and collectors.get("disk_io", {}).get("state") in ("ok", "partial")
           and out.get("passive", {}).get("disk_io"), json.dumps(disk_io) + " " + json.dumps(collectors.get("disk_io")))
     print("      " + json.dumps({k: stats.get(k) for k in ("model", "system", "uptime", "memory", "disk", "cpu_sampling")}))
-    print("      " + json.dumps({"freq": [c.get("freq") for c in cpus], "gpu": gpu, "temperature": temps,
-                                 "collectors": {g: collectors.get(g) for g in ("cpu_frequency", "gpu", "temperature")}},
+    print("      " + json.dumps({"freq": [c.get("freq") for c in cpus], "gpu": stats.get("gpu"), "npu": stats.get("npu"), "temperature": temps,
+                                 "collectors": {g: collectors.get(g) for g in ("cpu_frequency", "gpu", "npu", "temperature")}},
                                 ensure_ascii=False))
     print("      " + json.dumps([(i["name"], i["reason"], i["rates"]) for i in interfaces], ensure_ascii=False))
     print("      " + json.dumps([(d["name"], d["in_flight"], d["reason"], d["rates"]) for d in disks]))
