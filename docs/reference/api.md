@@ -298,6 +298,10 @@ limit and counter-reset rule as the GPU. An accelerator whose driver has no read
 its `driver` and no numbers (`unavailable` / `not_exposed`); a host without one is `unavailable` /
 `not_detected`. No board module fills this group.
 
+The Windows build reports the first compute-only adapter (how Windows presents an NPU) as it reports the
+GPU: `provider` `pdh_gpu_engine`, `usage` Task Manager's, `driver` the driver's description, such as
+`Intel(R) AI Boost` ([native/README.md](../../native/README.md), Windows).
+
 An NPU that has never run reads `0`, which is an idle NPU, not a missing one: a device that is suspended
 also reports its clock as `0`. Reading these attributes does not resume it (measured on Meteor Lake: it
 stays in D3hot through repeated reads). `[thresholds]` sets no levels for an NPU, so viewers show it

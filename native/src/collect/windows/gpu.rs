@@ -1,14 +1,17 @@
-//! The GPU on Windows: the first hardware display adapter, in D3DKMTEnumAdapters2's order. usage is Task
-//! Manager's: its busiest engine's "Utilization Percentage" (PDH "GPU Engine", by the counter's English
-//! name), the processes' shares of one engine added up, an average since the last collection; freq and
-//! max_freq are its 3D engine's clocks from the node performance data (D3DKMT_NODE_PERFDATA), where the
-//! driver reports them.
+//! The GPU and the NPU on Windows. The GPU is the first hardware display adapter, in D3DKMTEnumAdapters2's
+//! order; the NPU is the first compute-only adapter (MCDM), which only D3DKMTEnumAdapters3 lists. For
+//! either, usage is Task Manager's: its busiest engine's "Utilization Percentage" (PDH "GPU Engine", by
+//! the counter's English name), the processes' shares of one engine added up, an average since the last
+//! collection; freq and max_freq are its 3D engine's (else its first engine's) clocks from the node
+//! performance data (D3DKMT_NODE_PERFDATA), where the driver reports them.
 use super::temperature::{adapters, query, until_nul, SOFTWARE_DEVICE};
 use crate::json::{round_to, Value};
 use crate::metadata::{clock, source, Group, Slot};
-use windows_sys::Wdk::Graphics::Direct3D::{D3DKMTCloseAdapter, D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_ADAPTERTYPE,
-                                           D3DKMT_CLOSEADAPTER, D3DKMT_NODEMETADATA, D3DKMT_NODE_PERFDATA,
-                                           DXGK_ENGINE_TYPE_3D, KMTQAITYPE_ADAPTERREGISTRYINFO, KMTQAITYPE_ADAPTERTYPE,
+use windows_sys::Wdk::Graphics::Direct3D::{D3DKMTCloseAdapter, D3DKMTEnumAdapters3, D3DKMT_ADAPTERINFO,
+                                           D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_ADAPTERTYPE, D3DKMT_CLOSEADAPTER,
+                                           D3DKMT_DRIVER_DESCRIPTION, D3DKMT_ENUMADAPTERS3, D3DKMT_NODEMETADATA,
+                                           D3DKMT_NODE_PERFDATA, DXGK_ENGINE_TYPE_3D, KMTQAITYPE_ADAPTERREGISTRYINFO,
+                                           KMTQAITYPE_ADAPTERTYPE, KMTQAITYPE_DRIVER_DESCRIPTION,
                                            KMTQAITYPE_NODEMETADATA, KMTQAITYPE_NODEPERFDATA};
 use windows_sys::Win32::Foundation::{STATUS_ACCESS_DENIED, STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED,
                                      STATUS_NOT_SUPPORTED};
@@ -23,6 +26,16 @@ const COUNTER: &str = "\\GPU Engine(*)\\Utilization Percentage";
 const NOCAP100: u32 = 0x8000;
 /// The engines an adapter's node ordinals are tried up to.
 const MAX_NODES: u32 = 64;
+/// D3DKMT_ADAPTERTYPE's ComputeOnly bit: an adapter with no display or 3D, as an NPU (MCDM).
+const COMPUTE_ONLY: u32 = 1 << 11;
+/// D3DKMT_ENUMADAPTERS_FILTER's IncludeComputeOnly bit.
+const INCLUDE_COMPUTE_ONLY: u64 = 1;
+
+/// One reading of the engines' shares for every adapter, taken once per collection.
+pub struct Engines {
+    items: Result<Vec<(String, f64)>, (&'static str, String)>,
+    span: Option<(i64, i64)>,
+}
 
 /// PDH's open query, or why it could not be opened.
 pub struct Gpu {
@@ -44,6 +57,41 @@ impl Drop for Gpu {
 
 fn pdh_reason(status: u32) -> &'static str {
     if status == PDH_CSTATUS_NO_OBJECT || status == PDH_CSTATUS_NO_COUNTER { "not_exposed" } else { "io_error" }
+}
+
+fn adapters_reason(g: &mut Group, call: &str, status: i32) {
+    let reason = if status == STATUS_ACCESS_DENIED { "permission_denied" } else { "io_error" };
+    g.note("adapters", reason, Some(format!("{}: NTSTATUS {:#x}", call, status)));
+}
+
+/// The open handles of the display and compute-only adapters, which the caller closes.
+fn all_adapters() -> Result<Vec<D3DKMT_ADAPTERINFO>, i32> {
+    let mut e = D3DKMT_ENUMADAPTERS3::default();
+    e.Filter.Value = INCLUDE_COMPUTE_ONLY;
+    let status = unsafe { D3DKMTEnumAdapters3(&mut e) }; // the count only
+    if status < 0 {
+        return Err(status);
+    }
+    let mut list = vec![D3DKMT_ADAPTERINFO::default(); e.NumAdapters as usize];
+    e.pAdapters = list.as_mut_ptr();
+    let status = unsafe { D3DKMTEnumAdapters3(&mut e) };
+    if status < 0 {
+        return Err(status);
+    }
+    list.truncate(e.NumAdapters as usize);
+    Ok(list)
+}
+
+fn close(list: &[D3DKMT_ADAPTERINFO]) {
+    for a in list {
+        unsafe { D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: a.hAdapter }) };
+    }
+}
+
+/// The adapter's D3DKMT_ADAPTERTYPE bits, 0 where it does not say.
+fn kind(adapter: u32) -> u32 {
+    let mut kind = D3DKMT_ADAPTERTYPE::default();
+    if query(adapter, KMTQAITYPE_ADAPTERTYPE, &mut kind) >= 0 { unsafe { kind.Anonymous.Value } } else { 0 }
 }
 
 fn d3dkmt_reason(status: i32) -> &'static str {
@@ -128,94 +176,118 @@ impl Gpu {
         Err(("io_error", format!("{}: {:#x}", COUNTER, PDH_MORE_DATA)))
     }
 
+    /// The engines' shares now, for sample and npu.
+    pub fn read(&self) -> Engines {
+        let start = clock();
+        let items = self.shares();
+        let span = Some((start, clock()));
+        Engines { items, span }
+    }
+
     /// The gpu entry ({usage, freq, max_freq, driver, provider}), None without a hardware adapter.
-    pub fn sample(&mut self, g: &mut Group) -> Option<Value> {
+    pub fn sample(&mut self, g: &mut Group, engines: &Engines) -> Option<Value> {
         let list = match adapters() {
             Ok(list) => list,
             Err(status) => {
-                let reason = if status == STATUS_ACCESS_DENIED { "permission_denied" } else { "io_error" };
-                g.note("adapters", reason, Some(format!("D3DKMTEnumAdapters2: NTSTATUS {:#x}", status)));
+                adapters_reason(g, "D3DKMTEnumAdapters2", status);
                 return None;
             }
         };
-        let hardware = list.iter().find(|a| {
-            let mut kind = D3DKMT_ADAPTERTYPE::default();
-            !(query(a.hAdapter, KMTQAITYPE_ADAPTERTYPE, &mut kind) >= 0 && unsafe { kind.Anonymous.Value } & SOFTWARE_DEVICE != 0)
-        });
-        let out = hardware.map(|a| {
-            let mut info = D3DKMT_ADAPTERREGISTRYINFO::default();
-            let name = if query(a.hAdapter, KMTQAITYPE_ADAPTERREGISTRYINFO, &mut info) >= 0 { until_nul(&info.AdapterString) } else { String::new() };
-            let luid = luid_tag(a.AdapterLuid.HighPart, a.AdapterLuid.LowPart);
-
-            let start = clock();
-            let read = self.shares();
-            let span = Some((start, clock()));
-            let usage = match read {
-                Ok(items) => busiest(&items, &luid).or(Some(0.0)), // no engine with work: idle
-                Err((reason, detail)) => { g.note("usage", reason, Some(detail)); None }
-            };
-            g.sensor(Slot::Key("usage".into()), Some(source("pdh", "percent", "device_channel",
-                vec![("adapter", luid.as_str().into()), ("attr", "Utilization Percentage".into())])), usage.and(span));
-            let usage = usage.map(|u| g.got(u));
-
-            // the 3D engine's node, else node 0
-            let mut ordinal = 0u32;
-            for n in 0..MAX_NODES {
-                let mut meta = D3DKMT_NODEMETADATA { NodeOrdinalAndAdapterIndex: n, ..Default::default() };
-                if query(a.hAdapter, KMTQAITYPE_NODEMETADATA, &mut meta) < 0 {
-                    break;
-                }
-                if { meta.NodeData.EngineType } == DXGK_ENGINE_TYPE_3D {
-                    ordinal = n;
-                    break;
-                }
-            }
-            let mut perf = D3DKMT_NODE_PERFDATA { NodeOrdinal: ordinal, PhysicalAdapterIndex: 0, ..Default::default() };
-            let start = clock();
-            let status = query(a.hAdapter, KMTQAITYPE_NODEPERFDATA, &mut perf);
-            let span = Some((start, clock()));
-            // both 0: no clocks from this driver, or none at this moment (Intel's while the GPU sleeps)
-            let clocks = match status {
-                s if s >= 0 && perf.MaxFrequency > 0 => {
-                    if !self.clocked.contains(&luid) {
-                        self.clocked.push(luid.clone());
-                    }
-                    Some((perf.Frequency as i64, perf.MaxFrequency as i64))
-                }
-                s if s >= 0 => {
-                    g.note("freq", if self.clocked.contains(&luid) { "no_data" } else { "not_exposed" }, None);
-                    None
-                }
-                s => {
-                    let reason = d3dkmt_reason(s);
-                    g.note("freq", reason, (reason == "io_error").then(|| format!("node performance data: NTSTATUS {:#x}", s)));
-                    None
-                }
-            };
-            for (key, attr) in [("freq", "Frequency"), ("max_freq", "MaxFrequency")] {
-                g.sensor(Slot::Key(key.into()), Some(source("d3dkmt", "hertz", "device_channel",
-                    vec![("adapter", luid.as_str().into()), ("node", (ordinal as i64).into()), ("attr", attr.into())])),
-                    clocks.and(span));
-            }
-            let (freq, max_freq) = match clocks {
-                Some((f, m)) => (Some(g.got(f)), Some(g.got(m))),
-                None => (None, None),
-            };
-            let mut v = Value::obj();
-            v.set("usage", usage.into());
-            v.set("freq", freq.into());
-            v.set("max_freq", max_freq.into());
-            v.set("driver", (!name.is_empty()).then_some(name).into());
-            v.set("provider", "pdh_gpu_engine".into());
-            v
-        });
-        for a in &list {
-            unsafe { D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: a.hAdapter }) };
-        }
+        let out = list.iter().find(|a| kind(a.hAdapter) & SOFTWARE_DEVICE == 0).map(|a| self.entry(g, a, engines));
+        close(&list);
         if out.is_none() {
             g.note("gpu", "not_detected", None);
         }
         out
+    }
+
+    /// The npu entry, the gpu's fields for the first compute-only hardware adapter; None without one.
+    pub fn npu(&mut self, g: &mut Group, engines: &Engines) -> Option<Value> {
+        let list = match all_adapters() {
+            Ok(list) => list,
+            Err(status) => {
+                adapters_reason(g, "D3DKMTEnumAdapters3", status);
+                return None;
+            }
+        };
+        let out = list.iter().find(|a| kind(a.hAdapter) & (COMPUTE_ONLY | SOFTWARE_DEVICE) == COMPUTE_ONLY)
+            .map(|a| self.entry(g, a, engines));
+        close(&list);
+        if out.is_none() {
+            g.note("npu", "not_detected", None);
+        }
+        out
+    }
+
+    fn entry(&mut self, g: &mut Group, a: &D3DKMT_ADAPTERINFO, engines: &Engines) -> Value {
+        let mut info = D3DKMT_ADAPTERREGISTRYINFO::default();
+        let mut name = if query(a.hAdapter, KMTQAITYPE_ADAPTERREGISTRYINFO, &mut info) >= 0 { until_nul(&info.AdapterString) } else { String::new() };
+        if name.is_empty() { // a compute-only adapter has no registry info, only its driver's description
+            let mut d = D3DKMT_DRIVER_DESCRIPTION::default();
+            if query(a.hAdapter, KMTQAITYPE_DRIVER_DESCRIPTION, &mut d) >= 0 {
+                name = until_nul(&d.DriverDescription);
+            }
+        }
+        let luid = luid_tag(a.AdapterLuid.HighPart, a.AdapterLuid.LowPart);
+
+        let usage = match &engines.items {
+            Ok(items) => busiest(items, &luid).or(Some(0.0)), // no engine with work: idle
+            Err((reason, detail)) => { g.note("usage", reason, Some(detail.clone())); None }
+        };
+        g.sensor(Slot::Key("usage".into()), Some(source("pdh", "percent", "device_channel",
+            vec![("adapter", luid.as_str().into()), ("attr", "Utilization Percentage".into())])), usage.and(engines.span));
+        let usage = usage.map(|u| g.got(u));
+
+        // the 3D engine's node, else node 0
+        let mut ordinal = 0u32;
+        for n in 0..MAX_NODES {
+            let mut meta = D3DKMT_NODEMETADATA { NodeOrdinalAndAdapterIndex: n, ..Default::default() };
+            if query(a.hAdapter, KMTQAITYPE_NODEMETADATA, &mut meta) < 0 {
+                break;
+            }
+            if { meta.NodeData.EngineType } == DXGK_ENGINE_TYPE_3D {
+                ordinal = n;
+                break;
+            }
+        }
+        let mut perf = D3DKMT_NODE_PERFDATA { NodeOrdinal: ordinal, PhysicalAdapterIndex: 0, ..Default::default() };
+        let start = clock();
+        let status = query(a.hAdapter, KMTQAITYPE_NODEPERFDATA, &mut perf);
+        let span = Some((start, clock()));
+        // both 0: no clocks from this driver, or none at this moment (Intel's while the GPU sleeps)
+        let clocks = match status {
+            s if s >= 0 && perf.MaxFrequency > 0 => {
+                if !self.clocked.contains(&luid) {
+                    self.clocked.push(luid.clone());
+                }
+                Some((perf.Frequency as i64, perf.MaxFrequency as i64))
+            }
+            s if s >= 0 => {
+                g.note("freq", if self.clocked.contains(&luid) { "no_data" } else { "not_exposed" }, None);
+                None
+            }
+            s => {
+                let reason = d3dkmt_reason(s);
+                g.note("freq", reason, (reason == "io_error").then(|| format!("node performance data: NTSTATUS {:#x}", s)));
+                None
+            }
+        };
+        for (key, attr) in [("freq", "Frequency"), ("max_freq", "MaxFrequency")] {
+            g.sensor(Slot::Key(key.into()), Some(source("d3dkmt", "hertz", "device_channel",
+                vec![("adapter", luid.as_str().into()), ("node", (ordinal as i64).into()), ("attr", attr.into())])),
+                clocks.and(span));
+        }
+        let (freq, max_freq) = match clocks {
+            Some((f, m)) => (Some(g.got(f)), Some(g.got(m))),
+            None => (None, None),
+        };
+        let mut v = Value::obj();
+        v.set("usage", usage.into());
+        v.set("freq", freq.into());
+        v.set("max_freq", max_freq.into());
+        v.set("driver", (!name.is_empty()).then_some(name).into());
+        v.set("provider", "pdh_gpu_engine".into());
+        v
     }
 }
 

@@ -1,5 +1,5 @@
 //! Windows: the required data (CPU, memory, the system volume, identity) from the Win32 and NT system
-//! information calls, the CPU clocks (cpu_clock.rs), the GPU (gpu.rs), temperatures (temperature.rs), Network
+//! information calls, the CPU clocks (cpu_clock.rs), the GPU and the NPU (gpu.rs), temperatures (temperature.rs), Network
 //! (network.rs), Disk I/O (disk_io.rs), the slow groups (storage.rs, wifi.rs, battery.rs and the probe's
 //! connection); the other optional groups have no provider here (unsupported_platform). Rust only: the Python
 //! service had no Windows collector to compare with.
@@ -63,7 +63,7 @@ pub fn connect_ms(address: &str, port: u16, timeout: f64) -> (Option<f64>, Optio
 
 /// The optional groups of a Linux collection, in its order; those without a provider here are unsupported_platform.
 const OPTIONAL: [&str; 8] = ["cpu_frequency", "gpu", "npu", "temperature", "power", "fans", "power_mode", "board_info"];
-const READ: [&str; 3] = ["cpu_frequency", "gpu", "temperature"];
+const READ: [&str; 4] = ["cpu_frequency", "gpu", "npu", "temperature"];
 
 /// SystemPageFileInformation and its entries (winternl.h leaves them out; stable since Windows NT).
 const SYSTEM_PAGE_FILE_INFORMATION: i32 = 18;
@@ -267,7 +267,9 @@ impl Collector {
         let mut groups: Vec<Group> = OPTIONAL.iter().map(|name| Group::new(name, true)).collect();
         let ids: Vec<i64> = usage.iter().map(|(n, _)| *n).collect();
         let freqs = self.clocks.sample(&ids, &mut groups[0]);
-        let gpu = self.gpu.sample(&mut groups[1]);
+        let engines = self.gpu.read();
+        let gpu = self.gpu.sample(&mut groups[1], &engines);
+        let npu = self.gpu.npu(&mut groups[2], &engines);
         let temps = temperature::read(&mut groups[3]);
         for g in groups.iter_mut().filter(|g| !READ.contains(&g.name.as_str())) {
             let name = g.name.clone();
@@ -314,7 +316,7 @@ impl Collector {
         s.set("power_scope", Value::obj());
         s.set("power_parent", Value::obj());
         s.set("fans", Value::Arr(vec![]));
-        s.set("npu", Value::Null);
+        s.set("npu", npu.into());
         // after the required data: a failed collection never reaches it
         let mut network = None;
         if let Some(n) = self.network.as_mut() {
@@ -417,6 +419,18 @@ mod tests {
                 }
             }
             None => panic!("no gpu"),
+        }
+        match s.get("npu") {
+            Some(Value::Null) => assert_eq!(collectors.get("npu").and_then(|g| g.get("reason")), Some(&Value::Str("not_detected".into()))),
+            Some(npu) => {
+                assert_eq!(npu.get("provider"), Some(&Value::Str("pdh_gpu_engine".into())));
+                assert_ne!(npu.get("driver"), s.get("gpu").and_then(|g| g.get("driver")), "the gpu is the npu");
+                for k in ["usage", "freq", "max_freq"] {
+                    let record = sensor(&format!("/npu/{}", k)).unwrap_or_else(|| panic!("no record for npu {}", k));
+                    assert_eq!(npu.get(k).map_or(true, Value::is_null), record.get("span") == Some(&Value::Null), "{} {:?}", k, npu);
+                }
+            }
+            None => panic!("no npu"),
         }
         for name in READ {
             let state = collectors.get(name).and_then(|g| g.get("state"));

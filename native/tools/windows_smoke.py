@@ -5,9 +5,10 @@
 - build-info: the system allocator's mark; the imports: no Visual C++ runtime DLL (the C runtime linked
   statically, so the zip needs no Redistributable);
 - collect: one recorded collection (src/collect/windows), with the required data, CPU usage, the elapsed
-  clock reported as "boottime", the network and disk counters with rates, each CPU clock, GPU value and
-  temperature with its sensor record (a runner can have none: its group is then unavailable, never error;
-  with only the Basic Render Driver gpu is null, not_detected), and the other optional groups
+  clock reported as "boottime", the network and disk counters with rates, each CPU clock, GPU and NPU value
+  and temperature with its sensor record (a runner can have none: its group is then unavailable, never error;
+  with only the Basic Render Driver gpu is null, not_detected; without a compute-only adapter npu is), and
+  the other optional groups
   unsupported_platform;
 - script and loop exit 2 with the usage: they are Linux's (fake trees, rusage);
 - config-check without a file: the defaults, no error;
@@ -53,7 +54,7 @@ from scripts.packaging.package_msi import build_msi, tables  # noqa: E402
 
 TIMEOUT = 30
 INSTANCE = "00000000-0000-4000-8000-000000000000"
-OPTIONAL = ("npu", "power", "fans", "power_mode", "board_info")
+OPTIONAL = ("power", "fans", "power_mode", "board_info")
 
 
 def run(binary, args, stdin=""):
@@ -111,12 +112,13 @@ def main(binary):
           and all((isinstance(c.get("freq"), int) and c["freq"] > 0 and sensors.get(f"/cpu/{i}/freq", {}).get("span"))
                   or (c.get("freq") is None and f"/cpu/{i}/freq" in sensors) for i, c in enumerate(cpus)),
           json.dumps([c.get("freq") for c in cpus]) + " " + json.dumps(collectors.get("cpu_frequency")))
-    gpu = stats.get("gpu")
-    check("collect: gpu", (gpu is None and collectors.get("gpu", {}).get("reason") == "not_detected")
-          or (gpu.get("provider") == "pdh_gpu_engine" and collectors.get("gpu", {}).get("state") in ("ok", "unavailable")
-              and all((isinstance(gpu.get(k), (int, float)) and gpu[k] >= 0 and sensors.get("/gpu/" + k, {}).get("span"))
-                      or (gpu.get(k) is None and "/gpu/" + k in sensors) for k in ("usage", "freq", "max_freq"))),
-          json.dumps(gpu) + " " + json.dumps(collectors.get("gpu")))
+    for group in ("gpu", "npu"):
+        unit = stats.get(group)
+        check("collect: " + group, (unit is None and collectors.get(group, {}).get("reason") == "not_detected")
+              or (unit.get("provider") == "pdh_gpu_engine" and collectors.get(group, {}).get("state") in ("ok", "unavailable")
+                  and all((isinstance(unit.get(k), (int, float)) and unit[k] >= 0 and sensors.get(f"/{group}/{k}", {}).get("span"))
+                          or (unit.get(k) is None and f"/{group}/{k}" in sensors) for k in ("usage", "freq", "max_freq"))),
+              json.dumps(unit) + " " + json.dumps(collectors.get(group)))
     temps = stats.get("temperature", {})
     check("collect: temperature", collectors.get("temperature", {}).get("state") in ("ok", "unavailable")
           and all(isinstance(t, float) and sensors.get("/temperature/" + k.replace("~", "~0").replace("/", "~1"), {}).get("span")
