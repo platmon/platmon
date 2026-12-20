@@ -50,7 +50,8 @@ and an x86 PC, not on a Raspberry Pi ([design and measurements](../development/p
   battery, read every `[battery] interval`) may not have moved since the last observation: the window then
   goes on from the same start, and `total_w` stays the last window's until it moves.
 - `idle_w`: the lowest `total_w` of the windows in the last 10 minutes (`idle_window_s`: how far back that
-  went, shorter after a start). Until the device has idled in that time, it is too high and `dynamic_w`
+  went, shorter after a start or after the readings changed, e.g. a laptop's battery stopped discharging
+  and its RAPL package took over). Until the device has idled in that time, it is too high and `dynamic_w`
   too low.
 - `dynamic_w`: `total_w - idle_w`, never below 0. Each listed process gets `dynamic_w` × its
   `cpu_percent` / the `cpu_percent` of every process read in this observation (listed or not), so the

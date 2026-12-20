@@ -21,6 +21,7 @@ struct Total {
 
 struct Snapshot {
     instance: String,
+    scope: &'static str,
     totals: Vec<Total>,
 }
 
@@ -45,7 +46,7 @@ fn snapshot(stats: &Value) -> Option<(&'static str, Snapshot)> {
                          since: e.get("since")?.to_py(), gaps: num(e.get("gaps")?)? as i64 })
         }).collect();
         if !totals.is_empty() {
-            return Some((scope, Snapshot { instance, totals }));
+            return Some((scope, Snapshot { instance, scope, totals }));
         }
     }
     None
@@ -56,12 +57,12 @@ enum Window {
     Watts(f64),
     /// a total covered nothing new (a battery not read again since): the window is not over yet
     Open,
-    /// a total restarted or has a gap, or the snapshots are of another service run
+    /// a total restarted or has a gap, the readings' scope changed, or the snapshots are of another service run
     Broken,
 }
 
 fn average(a: &Snapshot, b: &Snapshot) -> Window {
-    if a.instance != b.instance || a.totals.len() != b.totals.len() {
+    if a.instance != b.instance || a.scope != b.scope || a.totals.len() != b.totals.len() {
         return Window::Broken;
     }
     let mut sum = 0.0;
@@ -84,11 +85,14 @@ pub struct Estimator {
     last: Option<Snapshot>,
     /// (elapsed ns, average watts) of the windows of the last IDLE_WINDOW_NS
     recent: VecDeque<(i64, f64)>,
+    /// the readings those windows measured: other readings (a battery that stopped discharging, so the
+    /// RAPL package took over) are another total, whose idle starts again
+    measured: (&'static str, Vec<Value>),
 }
 
 impl Estimator {
     pub fn new(stats: Stats) -> Estimator {
-        Estimator { stats, last: None, recent: VecDeque::new() }
+        Estimator { stats, last: None, recent: VecDeque::new(), measured: ("", Vec::new()) }
     }
 
     /// The `power_estimate` of one processes observation at now (elapsed ns). cpu_total: the CPU percent of
@@ -110,6 +114,10 @@ impl Estimator {
         let watts = match self.last.as_ref().map(|a| average(a, &snap)) {
             Some(Window::Watts(w)) => {
                 self.last = Some(snap);
+                if self.measured.0 != scope || self.measured.1 != keys {
+                    self.recent.clear();
+                    self.measured = (scope, keys.clone());
+                }
                 self.recent.push_back((now, w));
                 w
             }
@@ -229,6 +237,18 @@ mod tests {
         *stats_now.lock().unwrap() = Some(stats("i", "input", 500.0, 20.0, 0)); // 300 J over the 10 s since
         let v = e.estimate(20 * S, Some(1.0), &[(1, Some(1.0))]);
         assert_eq!((show(&v, "total_w"), show(&v, "idle_w"), show(&v, "processes")), ("30.0".into(), "20.0".into(), r#"[{"pid":1,"watts":10.0}]"#.into()));
+    }
+
+    #[test]
+    fn other_readings_start_the_idle_again() {
+        let (mut e, stats_now) = estimator();
+        for (at, scope, joules, covered) in [(0, "input", 0.0, 0.0), (5, "input", 10.0, 5.0), (10, "package", 0.0, 0.0)] {
+            *stats_now.lock().unwrap() = Some(stats("i", scope, joules, covered, 0));
+            e.estimate(at * S, Some(1.0), &[]);
+        }
+        *stats_now.lock().unwrap() = Some(stats("i", "package", 40.0, 5.0, 0)); // 8 W: not compared with the 2 W input
+        let v = e.estimate(15 * S, Some(1.0), &[]);
+        assert_eq!((show(&v, "scope"), show(&v, "idle_w"), show(&v, "idle_window_s")), (r#""package""#.into(), "8.0".into(), "0.0".into()));
     }
 
     #[test]
