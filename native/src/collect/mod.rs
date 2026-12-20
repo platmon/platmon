@@ -119,10 +119,12 @@ pub struct Collected {
     pub required: Required,
     /// the reads of network, disk_io and pressure (Collected.network, .disk_io, .pressure)
     pub passive: [metadata::Span; 3],
+    /// {power key: joules}: the hardware energy counters of power readings (RAPL), for the energy totals
+    pub counters: Value,
 }
 
 impl Collected {
-    /// {"stats", "sensors", "required", "passive"}: Collected's fields as one value, as the Sampler and the
+    /// {"stats", "sensors", "required", "passive"} and "counters" where there are any: Collected's fields as one value, as the Sampler and the
     /// collect and script commands take them.
     pub fn to_value(self) -> Value {
         let mut required = Value::obj();
@@ -139,6 +141,9 @@ impl Collected {
             spans.set(name, span_value(span));
         }
         out.set("passive", spans);
+        if matches!(&self.counters, Value::Obj(c) if !c.is_empty()) {
+            out.set("counters", self.counters);
+        }
         out
     }
 }

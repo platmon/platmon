@@ -5,6 +5,7 @@ pub mod jetson;
 pub mod nvidia;
 pub mod observe;
 pub mod passive;
+pub mod rapl;
 pub mod sysfs;
 
 use crate::elapsed;
@@ -71,6 +72,7 @@ pub struct Collector {
     cpu: CpuCounters,
     gpu: accel::Accel,
     npu: accel::Accel,
+    rapl: rapl::Rapl,
     network: Option<passive::Network>,
     disks: Option<passive::Disks>,
     pressure: bool,
@@ -83,7 +85,7 @@ impl Collector {
         let (platform, board) = detect();
         let ns = elapsed::seconds_ns(max_gap);
         Collector { platform, board, cpu: CpuCounters::new(Some(max_gap), "interval"), gpu: accel::Accel::gpu(ns),
-                    npu: accel::Accel::npu(ns), network: passive[0].then(|| passive::Network::new(Some(max_gap))),
+                    npu: accel::Accel::npu(ns), rapl: rapl::Rapl::new(ns), network: passive[0].then(|| passive::Network::new(Some(max_gap))),
                     disks: passive[1].then(|| passive::Disks::new(Some(max_gap))), pressure: passive[2], logged: Vec::new() }
     }
 
@@ -100,6 +102,9 @@ impl Collector {
                 stats.set(&k, v);
             }
         }
+        let mut counters = Value::obj();
+        let readings = self.rapl.sample(&mut g.power);
+        rapl::merge(&mut stats, readings, &mut counters);
         stats.set("fans", Value::Null); // keeps the recorded answers' key order; filled below
         if self.board == Board::Jetson {
             jetson::extend(&mut stats, &mut fans, &mut g);
@@ -135,7 +140,7 @@ impl Collector {
         let sensors = super::sensor_entries(&stats, &fan_ids, &[&g.temperature, &g.power, &g.fans, &g.cpu_frequency, &g.gpu, &g.npu]);
         let groups = g.into_vec([self.network.is_some(), self.disks.is_some(), self.pressure]);
         stats.set("collectors", metadata::summarize(&groups, &mut self.logged));
-        Ok(Collected { stats, sensors, required, passive: [network, disk_io, pressure] })
+        Ok(Collected { stats, sensors, required, passive: [network, disk_io, pressure], counters })
     }
 }
 

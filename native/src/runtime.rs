@@ -89,7 +89,8 @@ pub struct Sampler {
     pub during_build: Mutex<Option<Box<dyn FnMut() + Send>>>,
 }
 
-/// What a collection gives the Sampler: Collected.to_value()'s {"stats", "sensors", "required", "passive"}.
+/// What a collection gives the Sampler: Collected.to_value()'s {"stats", "sensors", "required", "passive"} and
+/// "counters" where there are any.
 pub type Collection = Result<Value, String>;
 
 impl Sampler {
@@ -141,9 +142,9 @@ impl Sampler {
                 reason = Some("collection_too_slow");
             }
             Ok(col) => {
-                let (mut stats, meta, oldest) = self.prepare(col, same_clock, started, completed);
+                let (mut stats, meta, oldest, counters) = self.prepare(col, same_clock, started, completed);
                 let gap = seconds_ns((3.0 * self.interval).max(5.0)); // as the history's and the rates' gaps
-                self.energy.lock().unwrap().add(&mut stats, &meta, started, started_at, gap);
+                self.energy.lock().unwrap().add(&mut stats, &meta, &counters, started, started_at, gap);
                 prepared = Some(Arc::new(self.build(stats, meta, oldest, started_at, completed_at, started, completed)));
             }
         }
@@ -177,10 +178,10 @@ impl Sampler {
     }
 
     /// The stats (sensor_meta removed), sensor_meta and the oldest read, from a collection's records.
-    fn prepare(&self, col: Value, same_clock: bool, started: i64, completed: i64) -> (Value, Value, Option<i64>) {
+    fn prepare(&self, col: Value, same_clock: bool, started: i64, completed: i64) -> (Value, Value, Option<i64>, Value) {
         let mut parts = match col { Value::Obj(items) => items, _ => vec![] };
         let mut take = |k: &str| parts.iter().position(|(n, _)| n == k).map_or(Value::Null, |i| parts.remove(i).1);
-        let (mut stats, sensors, required, passive) = (take("stats"), take("sensors"), take("required"), take("passive"));
+        let (mut stats, sensors, required, passive, counters) = (take("stats"), take("sensors"), take("required"), take("passive"), take("counters"));
         if let Value::Obj(items) = &mut stats {
             items.retain(|(k, _)| k != "sensor_meta"); // the Sampler's to add, from records
         }
@@ -192,7 +193,7 @@ impl Sampler {
             }
             *logged = problem;
         }
-        (stats, meta, oldest)
+        (stats, meta, oldest, counters)
     }
 
     /// Waits up to timeout for the first publication (the /api/stats wait after the service starts).
@@ -557,6 +558,22 @@ mod tests {
         let (_, status) = s.view(|| 9_000);
         assert_eq!(status.get("sample").and_then(|x| x.get("sequence")), Some(&Value::Int(2)));
         assert_eq!(status.get("last_attempt").and_then(|x| x.get("consecutive_failures")), Some(&Value::Int(0)));
+    }
+
+    #[test]
+    fn a_collections_counters_make_counter_totals_and_are_not_published() {
+        let s = Sampler::new(1.0, None, "id".into(), "boottime");
+        let with = |watts: f64, joules: f64| {
+            let mut c = collection(&format!(r#"{{"power": {{"RAPL package-0": {}}}, "power_scope": {{}}, "power_parent": {{}}}}"#, watts)).unwrap();
+            c.set("counters", json::parse(&format!(r#"{{"RAPL package-0": {}}}"#, joules)).unwrap());
+            Ok(c)
+        };
+        s.finish(with(4.0, 100.0), true, 1.0, 1_000_000_000, 1.5, 1_000_002_000);
+        s.finish(with(6.0, 107.5), true, 2.0, 2_000_000_000, 2.5, 2_000_002_000);
+        let stats = json::parse(&s.view(|| 2_000_003_000).0.unwrap()).unwrap();
+        assert!(stats.get("counters").is_none());
+        assert_eq!(stats.get("energy").unwrap().to_string(false),
+                   r#"{"RAPL package-0":{"joules":7.5,"method":"counter","since":1.0,"covered_s":1.0,"gaps":0}}"#);
     }
 
     #[test]

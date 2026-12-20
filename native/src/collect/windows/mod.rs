@@ -336,7 +336,7 @@ impl Collector {
         }
         let sensors = super::sensor_entries(&s, &[], &groups.iter().collect::<Vec<_>>());
         s.set("collectors", metadata::summarize(&groups, &mut self.logged));
-        Ok(Collected { stats: s, sensors, required, passive: [network, disk_io, None] })
+        Ok(Collected { stats: s, sensors, required, passive: [network, disk_io, None], counters: Value::obj() })
     }
 }
 
