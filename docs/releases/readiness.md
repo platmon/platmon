@@ -5,7 +5,7 @@
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: being prepared
->   (2026-12-20); CI passes, the checks on devices and the 24 h soaks are open.
+>   (2026-12-20); CI passes, the Orin's checks and 24 h soak are open; no Windows soak (the owner).
 > - 1.11.0, the frontends in `platmon-frontend` without Python (the web page, the `platmon` command in Rust,
 >   the new tray `platmon-tray`): published 2026-11-25 and in the APT repository. CI passed on every merged change; the Orin's
 >   user unit passed its checks and a 24 h soak but for one descriptor reading, and the desktop's candidate
@@ -68,10 +68,9 @@ Open:
 - CI on this release's PR and on `main` after it.
 - The Orin: the CI packages' arm64 server as a user unit, `deploy_check.py checks` and `soak --hours 24`;
   `platmon measure` against its `VDD_IN` (#270 checked it against stand-in servers only).
-- The desktop (Windows 11): the zip's server as the candidate service, `windows_check.py checks --previous`
-  1.11.0 and `soak --hours 24`. The owner decided (2026-12-20) to re-check 1.11.0's growth failure here: if
-  the reading before the tool's requests (`rollup_kib.Pss`) again grows more than 64 KiB per round, the raw
-  jsonl is investigated before the release.
+- Not part of this gate (the owner, 2026-12-20): the desktop's Windows checks and 24 h soak. Windows is
+  checked by CI's `native-windows` job only (unit tests, the smoke test with the zip, the installer); the
+  re-check of 1.11.0's growth failure moves to the next release's Windows soak.
 - RAPL on a real Intel or AMD host (zone names, the MMIO duplicate, the udev rule's effect) and a battery's
   draw on a real Linux laptop; the NPU under load on Windows.
 - Carried over from 1.11.0: the tray on desktops, the release packages on the Orin, armhf on a real device.
