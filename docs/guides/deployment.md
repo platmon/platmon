@@ -7,6 +7,8 @@
 >   the container from its own build stage.
 > - `[http] bind` and `web` choose who can read it: everything (the default), the API without the page,
 >   or this host only ([Choosing what is served](#choosing-what-is-served)).
+> - CPU energy (RAPL) needs an opt-in permission step, with a side-channel risk to weigh first
+>   ([CPU energy](#cpu-energy-rapl)).
 > - Expose the unauthenticated API only to trusted networks. The repository ships a Dockerfile, not an
 >   image: publishing a built image distributes its GPL/LGPL base userland.
 
@@ -146,6 +148,45 @@ beyond its configured mounts. See
 actual audited platform comparison, sample extra mounts and limits.
 This host-network configuration was validated with **native Linux
 Docker Engine**, not assumed to work identically on Docker Desktop.
+
+## CPU energy (RAPL)
+
+On Intel and AMD x86 hosts, platmon reads the CPU's energy counters from the powercap interface
+(`/sys/class/powercap/intel-rapl:*/energy_uj`; [API](../reference/api.md#cpu-energy-rapl)). Current
+kernels make these files readable by root only, and the service runs unprivileged (`DynamicUser=yes`), so
+by default the readings are left out and the `power` collector reports `permission_denied`. Granting
+access is an opt-in step.
+
+**Risk first.** The counters were made root-only because of a power side channel (PLATYPUS,
+CVE-2020-8694 and CVE-2020-8695): a process that can read them can learn about data other processes work
+on. Grant them to a dedicated group that only the service is in, never to everyone (`chmod o+r` or
+`MODE="0444"` reopens the side channel to every local user). Do not do it on a host where untrusted users
+or workloads run beside the service.
+
+For the Debian package or the source installation (systemd):
+
+```sh
+sudo groupadd --system platmon-energy
+# the counters to that group, at every boot and when the driver loads
+sudo tee /etc/udev/rules.d/90-platmon-rapl.rules > /dev/null << 'EOF'
+SUBSYSTEM=="powercap", ACTION=="add", RUN+="/bin/sh -c 'chgrp platmon-energy /sys%p/energy_uj && chmod g+r /sys%p/energy_uj'"
+EOF
+sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=powercap --action=add
+# the service in that group: a drop-in, so the package's unit is not edited
+sudo mkdir -p /etc/systemd/system/platmon.service.d
+printf '[Service]\nSupplementaryGroups=platmon-energy\n' | sudo tee /etc/systemd/system/platmon.service.d/rapl.conf
+sudo systemctl daemon-reload && sudo systemctl restart platmon
+```
+
+`ls -l /sys/class/powercap/intel-rapl:0/energy_uj` then shows `-r--r----- root platmon-energy`, and
+`/api/stats` lists `RAPL package-0` from the second collection on. To undo it, remove the rule and the
+drop-in, reload both and reboot (the files' mode returns at boot).
+
+In the container, after the same group and udev rule on the host, add the group's number to the service
+(`group_add: ["<gid>"]` under `services.platmon` in a Compose override, the number from
+`getent group platmon-energy`); the container sees the host's `/sys` and its group by number only.
+
+Not verified on hardware yet: the steps follow the kernel's powercap and systemd documentation.
 
 ## Choosing what is served
 

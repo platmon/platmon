@@ -1,5 +1,6 @@
 //! Energy totals beside the instantaneous power (docs/reference/api.md, Energy): each power reading's watts
-//! integrated over the published collections (trapezoids between two reads), never across a gap.
+//! integrated over the published collections (trapezoids between two reads), or the difference of its
+//! hardware counter where the collector gives one (RAPL), never across a gap.
 use crate::json::{round_to, Value};
 use crate::metadata;
 
@@ -10,8 +11,8 @@ struct Track {
     since: f64,
     covered_ns: i64,
     gaps: i64,
-    /// the last read (elapsed ns, watts); None after a gap, so the next read starts a new segment
-    last: Option<(i64, f64)>,
+    /// the last read (elapsed ns, watts, counter joules); None after a gap, so the next read starts a new segment
+    last: Option<(i64, f64, Option<f64>)>,
 }
 
 #[derive(Default)]
@@ -36,9 +37,11 @@ impl Energy {
     }
 
     /// Adds this snapshot's power readings to their totals and writes `energy` (beside `power`) and
-    /// `gpu.energy`. started: the collection's start on the elapsed clock; a read's time is the middle of its
-    /// sensor_meta read, else the start. Two reads further apart than gap_ns are a gap.
-    pub fn add(&mut self, stats: &mut Value, meta: &Value, started: i64, started_at: f64, gap_ns: i64) {
+    /// `gpu.energy`. counters: {power key: joules} of the readings read from a hardware counter, whose
+    /// difference is taken instead of the watts' trapezoids. started: the collection's start on the elapsed
+    /// clock; a read's time is the middle of its sensor_meta read, else the start. Two reads further apart
+    /// than gap_ns are a gap.
+    pub fn add(&mut self, stats: &mut Value, meta: &Value, counters: &Value, started: i64, started_at: f64, gap_ns: i64) {
         let mut readings: Vec<(String, String, f64)> = Vec::new(); // (track key, pointer, watts)
         if let Some(Value::Obj(power)) = stats.get("power") {
             for (k, v) in power {
@@ -64,24 +67,28 @@ impl Energy {
             let read = m.and_then(|m| m.get("read")).filter(|r| !r.is_null());
             let mid = read.and_then(|r| Some((number(r.get("started_offset_ms")?)? + number(r.get("completed_offset_ms")?)?) / 2.0));
             let at = started + mid.map_or(0, |ms| (ms * 1e6) as i64);
-            let fresh = Track { id: id.clone(), joules: 0.0, since: started_at, covered_ns: 0, gaps: 0, last: Some((at, *w)) };
+            let counter = key.strip_prefix("power/").and_then(|k| counters.get(k)).and_then(number);
+            let fresh = Track { id: id.clone(), joules: 0.0, since: started_at, covered_ns: 0, gaps: 0, last: Some((at, *w, counter)) };
             let t = match self.tracks.iter_mut().position(|(k, _)| k == key) {
                 Some(i) if self.tracks[i].1.id == id => &mut self.tracks[i].1,
                 Some(i) => { self.tracks[i].1 = fresh; &mut self.tracks[i].1 }
                 None => { self.tracks.push((key.clone(), fresh)); &mut self.tracks.last_mut().unwrap().1 }
             };
             match t.last {
-                Some((t0, _)) if t0 == at => {} // this read started the track
-                Some((t0, w0)) if at > t0 && at - t0 <= gap_ns => {
-                    t.joules += (w0 + w) / 2.0 * (at - t0) as f64 / 1e9;
+                Some((t0, _, _)) if t0 == at => {} // this read started the track
+                Some((t0, w0, c0)) if at > t0 && at - t0 <= gap_ns => {
+                    t.joules += match (c0, counter) {
+                        (Some(c0), Some(c)) => (c - c0).max(0.0),
+                        _ => (w0 + w) / 2.0 * (at - t0) as f64 / 1e9,
+                    };
                     t.covered_ns += at - t0;
                 }
                 _ => t.gaps += 1,
             }
-            t.last = Some((at, *w));
+            t.last = Some((at, *w, counter));
             let mut e = Value::obj();
             e.set("joules", Value::Float(round_to(t.joules, 3)));
-            e.set("method", "integrated".into());
+            e.set("method", if counter.is_some() { "counter" } else { "integrated" }.into());
             e.set("since", Value::Float(t.since));
             e.set("covered_s", Value::Float(round_to(t.covered_ns as f64 / 1e9, 3)));
             e.set("gaps", t.gaps.into());
@@ -115,7 +122,7 @@ mod tests {
 
     fn step(e: &mut Energy, watts: &str, id: &str, at_s: i64) -> Value {
         let mut stats = parse(&format!(r#"{{"power": {{{}}}, "power_scope": {{}}, "power_parent": {{}}, "fans": []}}"#, watts)).unwrap();
-        e.add(&mut stats, &meta(id), at_s * S, 1_700_000_000.0 + at_s as f64, 5 * S);
+        e.add(&mut stats, &meta(id), &Value::obj(), at_s * S, 1_700_000_000.0 + at_s as f64, 5 * S);
         stats
     }
 
@@ -159,14 +166,33 @@ mod tests {
         let s = step(&mut e, r#""VDD_IN": 5.0"#, "src1:b", 12); // the same name, another sensor
         assert_eq!(total(&s), r#"{"VDD_IN":{"joules":0.0,"method":"integrated","since":1700000012.0,"covered_s":0.0,"gaps":0}}"#);
         let mut stats = parse(r#"{"gpu": {"usage": 1.0, "power": 20.0}, "power": {}}"#).unwrap();
-        e.add(&mut stats, &Value::obj(), 20 * S, 1.0, 5 * S); // no sensor_meta: the collection start is the read time
+        e.add(&mut stats, &Value::obj(), &Value::obj(), 20 * S, 1.0, 5 * S); // no sensor_meta: the collection start is the read time
         let mut stats2 = parse(r#"{"gpu": {"usage": 1.0, "power": 30.0}, "power": {}}"#).unwrap();
-        e.add(&mut stats2, &Value::obj(), 22 * S, 3.0, 5 * S);
+        e.add(&mut stats2, &Value::obj(), &Value::obj(), 22 * S, 3.0, 5 * S);
         assert_eq!(stats2.get("gpu").unwrap().get("energy").unwrap().to_string(false),
                    r#"{"joules":50.0,"method":"integrated","since":1.0,"covered_s":2.0,"gaps":0}"#);
         assert_eq!(total(&stats2), "{}");
         let mut none = parse(r#"{"gpu": {"usage": 1.0, "power": null}, "power": {}}"#).unwrap();
-        e.add(&mut none, &Value::obj(), 23 * S, 4.0, 5 * S); // no reading: no energy key in the gpu entry
+        e.add(&mut none, &Value::obj(), &Value::obj(), 23 * S, 4.0, 5 * S); // no reading: no energy key in the gpu entry
         assert!(none.get("gpu").unwrap().get("energy").is_none());
+    }
+
+    #[test]
+    fn a_counter_gives_its_difference_not_trapezoids() {
+        let mut e = Energy::default();
+        let step = |e: &mut Energy, watts: f64, joules: f64, at_s: i64| {
+            let mut stats = parse(&format!(r#"{{"power": {{"VDD_IN": {}}}, "power_scope": {{}}, "power_parent": {{}}}}"#, watts)).unwrap();
+            let counters = parse(&format!(r#"{{"VDD_IN": {}}}"#, joules)).unwrap();
+            e.add(&mut stats, &meta("src1:a"), &counters, at_s * S, at_s as f64, 5 * S);
+            stats
+        };
+        step(&mut e, 4.0, 100.0, 10);
+        step(&mut e, 6.0, 107.5, 11); // the counter's 7.5 J, not the trapezoid's 5 J
+        let s = step(&mut e, 6.0, 110.0, 12);
+        assert_eq!(total(&s), r#"{"VDD_IN":{"joules":10.0,"method":"counter","since":10.0,"covered_s":2.0,"gaps":0}}"#);
+        e.break_all();
+        step(&mut e, 6.0, 150.0, 14); // after a gap: a new segment from this read
+        let s = step(&mut e, 6.0, 151.0, 15);
+        assert_eq!(total(&s), r#"{"VDD_IN":{"joules":11.0,"method":"counter","since":10.0,"covered_s":3.0,"gaps":1}}"#);
     }
 }

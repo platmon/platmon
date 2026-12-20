@@ -318,10 +318,11 @@ without warning colors.
 "power_parent": {"VDD_CPU_GPU_CV": "VDD_IN", "VDD_SOC": "VDD_IN"}
 ```
 
-- `input`: everything the board or module draws. `component`: a rail inside an input, already counted in it.
-  `null`: not known; a scope is never guessed.
-- `power_parent` names, for a component rail, the input reading it is part of (the input of the same
-  INA3221 chip), where there is one.
+- `input`: everything the board or module draws. `package`: a CPU package (RAPL, below), inside the input
+  where the device has one. `component`: a rail inside an input or a package, already counted in it.
+  `null`: not known; a scope is never guessed. A client that does not know a value treats it as `null`.
+- `power_parent` names, for a component, the reading it is part of (the input of the same INA3221 chip,
+  or its RAPL package), where there is one.
 - **What a client may add up:** the `input` readings, for the board's total. Never add a component to its
   input. Where no reading has a scope, the readings are independent only if the board's documentation says so;
   platmon's web page and terminal client then show their plain sum as before.
@@ -329,6 +330,29 @@ without warning colors.
   Jetson Orin Nano / NX and Xavier NX module rails. Every other reading, including the other Jetson modules'
   rails (AGX Orin, AGX Xavier: no input rail) and hwmon `powerN_input`, is `null` until checked on the board.
 - The Windows build reports no power readings: both tables are empty.
+
+#### CPU energy (RAPL)
+
+On Intel and AMD x86 Linux hosts, each zone of the powercap interface (`/sys/class/powercap/intel-rapl:*`)
+is a power reading, from the difference of its `energy_uj` counter between two collections:
+
+| Zone | Key | Scope |
+| --- | --- | --- |
+| a package (`package-N`) | `RAPL package-0` | `package` |
+| `core`, `uncore` in a package | `RAPL package-0 core` | `component`, `power_parent` its package |
+| `dram` in a package | `RAPL package-0 dram` | `null` (outside the package) |
+| `psys`, the platform (newer Intel) | `RAPL psys` | `input` |
+
+- A zone shows from the second collection that reads it (watts need two reads), and not after a read
+  further apart than `max(3 × interval, 5 s)` from the one before: it is left out, never 0. The counter's
+  wrap at `max_energy_range_uj` is unrolled (at most one wrap between two reads).
+- Its energy total is the counter's own difference, `method` `counter` ([Energy](#energy)).
+- A package listed both as `intel-rapl:N` (MSR) and `intel-rapl-mmio:N` (some Intel laptops) is read once,
+  from the MSR zone.
+- `energy_uj` is readable by root only on current kernels, and the service runs unprivileged: until access
+  is granted ([deployment](../guides/deployment.md#cpu-energy-rapl)), the zones are left out and the `power`
+  collector reports `permission_denied` for each (`state` `error` where no other power reading exists).
+- `sensor_meta`: `provider` `powercap`, `unit` `watt`.
 
 ### Energy
 
@@ -347,7 +371,8 @@ without warning colors.
   the value (the middle of each read in `sensor_meta`, on the elapsed clock; the collection start where a
   value has no read). What changes between two collections is not seen, so the precision is that of
   `interval_ms`: a 1 s interval suits a run of tens of seconds or more, not a burst within one interval.
-  A counter read from the hardware will be `counter`.
+  `counter`: the difference of a counter read from the hardware (RAPL), between the same reads; exact
+  between collections, so only the window's two ends are as coarse as the interval.
 - `covered_s`: the time the total covers. `gaps`: how many times it did not join two reads. A failed or
   dropped collection, a reading missing from a snapshot, or two reads further apart than
   `max(3 × interval, 5 s)` is a gap: the total and `covered_s` stay as they were, never bridged by a guess.
