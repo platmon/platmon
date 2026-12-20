@@ -1,8 +1,11 @@
 # Release readiness
 
 > **TL;DR**
-> - Release gates and evidence per version, newest first (1.11.0 at the top).
+> - Release gates and evidence per version, newest first (1.12.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
+> - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
+>   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: being prepared
+>   (2026-12-20); CI passes, the checks on devices and the 24 h soaks are open.
 > - 1.11.0, the frontends in `platmon-frontend` without Python (the web page, the `platmon` command in Rust,
 >   the new tray `platmon-tray`): published 2026-11-25 and in the APT repository. CI passed on every merged change; the Orin's
 >   user unit passed its checks and a 24 h soak but for one descriptor reading, and the desktop's candidate
@@ -39,6 +42,39 @@
 >   After publishing, the Orin went from 1.6.0 to 1.7.0 with `apt install platmon` (2026-11-03).
 >   Not verified for 1.7.0: the root unit's soak and its sandbox, `hub_check.py`, armhf on a real device
 >   under systemd, `apt upgrade` to it on a real device.
+
+## 1.12.0 release gate (2026-12-20)
+
+Changes since 1.11.0 (CHANGELOG.md): what each power reading covers (#256, #258), energy totals (#260),
+`platmon measure` (#270), CPU energy from RAPL (#271), a discharging battery as a power reading (#272, #275,
+#276), the NVIDIA GPU's power (#257, #259), the NPU on Windows (#269), the experimental per-process power
+estimate (#273, #274), the tray's icon (#267) and a PC's model from its main board (#268); refactors and test
+fixes without a change in behavior (#261 to #266). The energy issues #246 to #255 are closed.
+
+The HTTP API's schema versions are unchanged from 1.11.0; `/api/stats` adds `power_scope`, `power_parent`,
+`energy`, `gpu.power`, `gpu.power_limit`, `gpu.energy`, RAPL and battery entries in `power` and `npu` on
+Windows, and the battery observation adds `power_changed_at`. `platmon.ini` adds
+`[processes] power_estimate` (default `no`). The `platmon` command adds `measure`. The packages are as in
+1.11.0 but the manual pages.
+
+Verified for this release so far:
+
+| check | result |
+| --- | --- |
+| CI on each merged PR (#256 to #276) | passed |
+
+Open:
+
+- CI on this release's PR and on `main` after it.
+- The Orin: the CI packages' arm64 server as a user unit, `deploy_check.py checks` and `soak --hours 24`;
+  `platmon measure` against its `VDD_IN` (#270 checked it against stand-in servers only).
+- The desktop (Windows 11): the zip's server as the candidate service, `windows_check.py checks --previous`
+  1.11.0 and `soak --hours 24`. The owner decided (2026-12-20) to re-check 1.11.0's growth failure here: if
+  the reading before the tool's requests (`rollup_kib.Pss`) again grows more than 64 KiB per round, the raw
+  jsonl is investigated before the release.
+- RAPL on a real Intel or AMD host (zone names, the MMIO duplicate, the udev rule's effect) and a battery's
+  draw on a real Linux laptop; the NPU under load on Windows.
+- Carried over from 1.11.0: the tray on desktops, the release packages on the Orin, armhf on a real device.
 
 ## 1.11.0 release gate (2026-11-23)
 
