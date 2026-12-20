@@ -5,7 +5,7 @@
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: being prepared
->   (2026-12-20); CI passed, the Orin's checks passed and `platmon measure` read its `VDD_IN`; its 24 h soak is running; the Windows checks and 24 h soak are starting.
+>   (2026-12-20); CI passed, the Orin's checks passed and `platmon measure` read its `VDD_IN`; the Windows checks passed on a laptop; both 24 h soaks are running.
 > - 1.11.0, the frontends in `platmon-frontend` without Python (the web page, the `platmon` command in Rust,
 >   the new tray `platmon-tray`): published 2026-11-25 and in the APT repository. CI passed on every merged change; the Orin's
 >   user unit passed its checks and a 24 h soak but for one descriptor reading, and the desktop's candidate
@@ -65,13 +65,14 @@ Verified for this release so far:
 | CI on #277's head `e2c803d` (run 50599041954) | all jobs passed, including `native`, the packages and the userspace containers |
 | the Orin (L4T R36.5.2), the CI packages of `e2c803d` (`SHA256SUMS` OK, the arm64 debs checked again on the Orin): the arm64 deb's server (`ed0b54f24412a1c6`) as a user unit (`install_user.sh`), beside the production service, 2026-12-20 | `deploy_check.py checks` 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, stop with the `nvidia-smi` probe, end); the production service untouched (active, `NRestarts=0`) |
 | the same, `platmon measure localhost:19797` from the arm64 `platmon-frontend` (1 s interval) | `-- sleep 30`: `VDD_IN` 140.1 J, 4.52 W, against 4.52 W averaged from `/api/stats` over the run (30 reads); `--idle 20 --` 30 s of six `yes`: `VDD_IN` 201.6 J, 6.50 W, 63.1 J above idle, against 6.42 W from `/api/stats` (28 reads, fewer at the window's ends); `VDD_CPU_GPU_CV` 59.9 J above idle, `VDD_SOC` 0.6 J |
+| the laptop `blake-01` (Core Ultra 7 155H, Windows 11 Home 26300), the CI packages of `184a410` (run 50600509981, `SHA256SUMS` OK): the zip's server (`120290e6ab25e86d`) as the candidate service, 2026-12-20 | `windows_check.py checks --previous` 1.11.0's released server (`81c1be5c49cd4853`): 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, upgrade, end); the platmon service (1.8.2) untouched |
 
 Open:
 
 - CI on `main` after this release's PR.
 - The Orin's `soak --hours 24`, started 2026-12-20 17:11 KST.
-- Windows (the owner, 2026-12-20, on the PC `blake-01`): the zip's server as the candidate service,
-  `windows_check.py checks --previous` 1.11.0 and `soak --hours 24`, beside the Orin's soak. This soak
+- Windows (the owner, 2026-12-20, on the laptop `blake-01`, not the desktop of 1.10.0 and 1.11.0):
+  `soak --hours 24`, started 2026-12-20 17:35 KST, beside the Orin's soak. This soak
   re-checks 1.11.0's growth failure: if the reading before the tool's requests (`rollup_kib.Pss`) again
   grows more than 64 KiB per round, the raw jsonl is investigated before the release.
 - RAPL on a real Intel or AMD host (zone names, the MMIO duplicate, the udev rule's effect) and a battery's
