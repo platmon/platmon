@@ -37,6 +37,14 @@ pub fn reader(name: &str, cfg: &Config) -> Reader {
     }
 }
 
+/// The processes reader with the experimental power estimate (`[processes] power_estimate = yes`), from the
+/// service's published snapshots.
+pub fn processes_estimating(cfg: &Config, stats: crate::power_estimate::Stats) -> Reader {
+    let mut p = processes::Processes::new(cfg.int("processes", "top") as usize);
+    p.estimate = Some(crate::power_estimate::Estimator::new(stats));
+    Box::new(move |g| Ok(p.observe(g)))
+}
+
 fn obj(items: Vec<(&str, Value)>) -> Value {
     Value::Obj(items.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }

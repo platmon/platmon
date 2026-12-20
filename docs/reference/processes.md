@@ -29,6 +29,44 @@ and an x86 PC, not on a Raspberry Pi ([design and measurements](../development/p
 }
 ```
 
+## Power estimate (experimental)
+
+**An estimate, not a reading. Off by default** (`[processes] power_estimate = yes` turns it on, with
+`enabled = yes`). The measured values in `/api/stats` do not change; the estimate is only here:
+
+```json
+"power_estimate": {
+  "experimental": true, "method": "cpu_share", "reason": null,
+  "readings": ["VDD_IN"], "scope": "input",
+  "total_w": 6.2, "idle_w": 4.1, "dynamic_w": 2.1, "idle_window_s": 600.0,
+  "processes": [{"pid": 6696, "watts": 0.42}]
+}
+```
+
+- `total_w`: the device's average power over this observation's window, from the energy totals of its
+  `input` readings, else its RAPL `package` readings ([api.md](api.md#energy)), each over its own covered
+  time, added up. The window is that of the snapshots the service had published at the two observations,
+  so it can be off by one core collection at each end.
+- `idle_w`: the lowest `total_w` of the windows in the last 10 minutes (`idle_window_s`: how far back that
+  went, shorter after a start). Until the device has idled in that time, it is too high and `dynamic_w`
+  too low.
+- `dynamic_w`: `total_w - idle_w`, never below 0. Each listed process gets `dynamic_w` × its
+  `cpu_percent` / the `cpu_percent` of every process read in this observation (listed or not), so the
+  rows do not add up to `dynamic_w` when processes are left out. `watts` is `null` where `cpu_percent` is.
+- `reason` and every value `null`: `no_power_reading` (no `input` or `package` reading, e.g. Windows, a
+  Raspberry Pi), `warmup` (the first observation, or the window has a gap, a restarted total or a service
+  restart).
+
+What it cannot see: the GPU, NPU and other devices' share (all of `dynamic_w` goes to CPU time), clock
+frequency and idle states (a CPU second costs the same at any clock), and power that does not follow the
+CPU at all. On a Jetson, `VDD_CPU_GPU_CV` measures CPU and GPU together, so a GPU-heavy process's power
+is credited to whoever uses the CPU. Read it as a ranking of who drives the power, not as watts to bill.
+
+Why in the server: decided on #254, as an opt-in, labelled experiment beside this observation, so a
+client does not have to join `/api/observations` and `/api/stats` itself. The rule that `/api/stats`
+reports only what platmon reads still holds. Not yet checked against a measured total on a board: the
+error is to be documented here once it is.
+
 ## Fields
 
 | Field | Meaning |
@@ -39,6 +77,7 @@ and an x86 PC, not on a Raspberry Pi ([design and measurements](../development/p
 | `threads` | the processes' threads added up (`stat` field 20) |
 | `top` | the configured rows per ranking |
 | `processes` | the rows, by `cpu_percent` (highest first), then `rss_bytes`, then `pid` |
+| `power_estimate` | only with `[processes] power_estimate = yes`: the experimental estimate above |
 
 Each row:
 

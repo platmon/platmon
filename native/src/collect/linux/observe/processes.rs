@@ -118,6 +118,8 @@ pub struct Processes {
     rows: Vec<Row>,
     order: Vec<usize>,
     pick: Vec<usize>,
+    /// `[processes] power_estimate`: the experimental per-process power (power_estimate.rs)
+    pub estimate: Option<crate::power_estimate::Estimator>,
 }
 
 impl Processes {
@@ -126,7 +128,7 @@ impl Processes {
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         Processes { top, hz: if hz > 0 { hz as f64 } else { 100.0 }, page: if page > 0 { page as u64 } else { 4096 },
                     prev: Ticks::default(), next: Ticks::default(), prev_ns: None, pids: Vec::new(), rows: Vec::new(),
-                    order: Vec::new(), pick: Vec::new() }
+                    order: Vec::new(), pick: Vec::new(), estimate: None }
     }
 
     /// One observation: the group's data; problems are noted in g.
@@ -235,7 +237,12 @@ impl Processes {
             ]));
         }
         g.got(());
-        obj(vec![
+        let estimate = self.estimate.as_mut().map(|e| {
+            let cpu_total = elapsed.map(|_| rows.iter().filter_map(|r| r.cpu).sum::<f64>());
+            let listed: Vec<(i64, Option<f64>)> = self.pick.iter().map(|&c| (rows[c].pid as i64, rows[c].cpu)).collect();
+            e.estimate(now_ns, cpu_total, &listed)
+        });
+        let mut data = obj(vec![
             ("scope", scope),
             ("total", (rows.len() as i64).into()),
             ("running", running.into()),
@@ -244,7 +251,11 @@ impl Processes {
             ("threads", (threads as i64).into()),
             ("top", (self.top as i64).into()),
             ("processes", Value::Arr(list)),
-        ])
+        ]);
+        if let Some(e) = estimate {
+            data.set("power_estimate", e);
+        }
+        data
     }
 }
 
@@ -319,6 +330,39 @@ mod tests {
         assert_eq!(hidepid("22 28 0:21 / /proc rw,relatime - proc proc rw,hidepid=0\n"), None);
         assert_eq!(hidepid("22 28 0:21 / /proc rw shared:1 - proc proc rw\n"), None);
         assert_eq!(hidepid("30 28 0:40 / /host/proc rw - proc proc rw,hidepid=2\n"), None);
+    }
+
+    #[test]
+    fn the_power_estimate_is_only_there_when_on_and_splits_by_all_processes_cpu() {
+        let root = Root::new(10 * S);
+        proc_tree(&root, &[(1, stat(1, "a", 'R', 0, 0, 0, 1, 1, 10), "0::/a.service\n"),
+                           (2, stat(2, "b", 'R', 0, 0, 0, 1, 1, 5), "0::/b.service\n")]);
+        let off = Processes::new(1).observe(&mut Group::new("processes", false));
+        assert!(off.get("power_estimate").is_none()); // off by default: the observation is as before
+        let stats = std::sync::Arc::new(std::sync::Mutex::new((0.0f64, 0.0f64))); // joules, covered s
+        let s = stats.clone();
+        let mut p = Processes::new(1); // one row per ranking, a both times: b is read, counted, not listed
+        p.estimate = Some(crate::power_estimate::Estimator::new(Box::new(move || {
+            let (j, c) = *s.lock().unwrap();
+            crate::json::parse(&format!(r#"{{"sample": {{"instance_id": "i"}}, "power_scope": {{"VDD_IN": "input"}},
+                "energy": {{"VDD_IN": {{"joules": {}, "since": 1.0, "covered_s": {}, "gaps": 0}}}}}}"#, j, c)).ok()
+        })));
+        let first = p.observe(&mut Group::new("processes", false));
+        assert_eq!(first.get("power_estimate").unwrap().get("reason"), Some(&Value::from("warmup")));
+        root.at(15 * S);
+        root.put("/proc/1/stat", stat(1, "a", 'R', 0, 300, 0, 1, 1, 10)); // 3 s of CPU: 60 %
+        root.put("/proc/2/stat", stat(2, "b", 'R', 0, 100, 0, 1, 1, 5)); // 1 s: 20 %
+        *stats.lock().unwrap() = (50.0, 5.0); // 10 W over 5 s: the only window, so all of it is idle
+        let second = p.observe(&mut Group::new("processes", false));
+        let e = second.get("power_estimate").unwrap();
+        assert_eq!((e.get("total_w"), e.get("dynamic_w")), (Some(&Value::Float(10.0)), Some(&Value::Float(0.0))));
+        assert_eq!(e.get("processes").unwrap().to_string(false), r#"[{"pid":1,"watts":0.0}]"#);
+        root.at(20 * S);
+        root.put("/proc/1/stat", stat(1, "a", 'R', 0, 600, 0, 1, 1, 10)); // 60 %
+        root.put("/proc/2/stat", stat(2, "b", 'R', 0, 200, 0, 1, 1, 5)); // 20 %
+        *stats.lock().unwrap() = (120.0, 10.0); // 14 W: 4 W above the idle; a has 60 of the 80 % all processes used
+        let third = p.observe(&mut Group::new("processes", false));
+        assert_eq!(third.get("power_estimate").unwrap().get("processes").unwrap().to_string(false), r#"[{"pid":1,"watts":3.0}]"#);
     }
 
     #[test]
