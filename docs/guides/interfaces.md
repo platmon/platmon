@@ -3,6 +3,8 @@
 > **TL;DR**
 > - The terminal client (`platmon [host] [interval]`, `--once`, `--view`) and the web dashboard show the
 >   same seven views of the published snapshot and share the `[thresholds]` levels.
+> - `platmon measure [host] -- COMMAND` runs a command and prints the energy its run used, from the
+>   service's energy totals.
 > - Neither triggers a collection: they read what the service last published; `/text` gives the plain
 >   screen over HTTP.
 > - The tray (`platmon-tray [host]`) shows the state as one icon with the readings or the attention list as
@@ -64,6 +66,41 @@ binary (`native/frontend/`); up to 1.10.0 it was a Python file. Compared with th
 `http_proxy` and the other proxy variables (it connects to the device directly), resolves host names
 without the system's NSS modules (so mDNS `.local` names need an address instead), and reports a failure it
 does not explain, such as an invalid port, in one line where Python printed a traceback.
+
+### Measuring a command's energy
+
+```sh
+platmon measure -- make -j4                        # this device
+platmon measure --idle 10 -- ./benchmark.sh        # 10 s idle first, then joules above idle
+platmon measure 192.168.55.53 -- ssh jetson ./run  # measure that device while the command runs here
+```
+
+`measure` reads `/api/stats` before the command starts and after it ends, and prints on stderr, for
+each power reading, the difference of its energy total ([api.md](../reference/api.md#energy)):
+joules, the seconds the total covered, average watts and the method (`integrated` or `counter`). The
+input readings (`power_scope` `input`) are added up when there are several; components are not, since
+they are part of an input. stdin, stdout and Ctrl+C stay the command's, and `measure` exits with its
+exit code (128 + the signal when a signal ended it on Linux; 127 when it cannot be found, 126 when it
+cannot be run).
+
+```text
+platmon measure: the run took 3.1 s; localhost:9797 collects every 1 s
+reading               joules   window s     avg W  method      scope
+VDD_IN                30.000        4.0      7.50  integrated  input
+VDD_CPU_GPU_CV         8.400        4.0      2.10  integrated  component
+```
+
+- The window is the service's: from the collection before the command started to the first collection
+  that started after it ended, so it can be up to one collection longer than the run at each end. With
+  a 1 s interval, measure runs of tens of seconds or more.
+- A run shorter than two collections, a service restarted during the run, and a total with a gap or
+  that started again (another sensor) print "no measurement" instead of numbers, never a guess.
+- Before the command runs, `measure` exits 1 if the service has no power reading (an empty `energy`
+  table, as on Windows) or predates energy totals (1.11.0 and earlier).
+- `--idle SECONDS` measures that long without the command first; each reading's "above idle" is its
+  joules less the idle watts over its window.
+- Battery power is not a power reading, so a laptop on battery has nothing to measure here yet.
+- A host named `measure` is `measure:9797`.
 
 ## Web dashboard
 
