@@ -78,8 +78,8 @@ platmon measure 192.168.55.53 -- ssh jetson ./run  # measure that device while t
 `measure` reads `/api/stats` before the command starts and after it ends, and prints on stderr, for
 each power reading, the difference of its energy total ([api.md](../reference/api.md#energy)):
 joules, the seconds the total covered, average watts and the method (`integrated` or `counter`). The
-input readings (`power_scope` `input`) are added up when there are several; components are not, since
-they are part of an input. stdin, stdout and Ctrl+C stay the command's, and `measure` exits with its
+input readings (`power_scope` `input`) are added up when there are several and all were measured;
+components are not, since they are part of an input. stdin, stdout and Ctrl+C stay the command's, and `measure` exits with its
 exit code (128 + the signal when a signal ended it on Linux; 127 when it cannot be found, 126 when it
 cannot be run).
 

@@ -199,7 +199,7 @@ fn report(addr: &str, run_s: f64, a: &Snapshot, b: &Snapshot, idle: Option<&Snap
     header.push_str("  method      scope");
     out.push(header);
     let mut sum: Option<f64> = None;
-    let mut inputs = 0;
+    let (mut inputs, mut unmeasured) = (0, 0);
     for (name, t, scope) in &b.totals {
         let scope_text = scope.clone().unwrap_or_else(|| "-".into());
         match delta(name, a, b) {
@@ -217,10 +217,18 @@ fn report(addr: &str, run_s: f64, a: &Snapshot, b: &Snapshot, idle: Option<&Snap
                     sum = Some(sum.unwrap_or(0.0) + j);
                 }
             }
-            Err(why) => out.push(format!("{:<width$}  no measurement: {}", name, why)),
+            Err(why) => {
+                out.push(format!("{:<width$}  no measurement: {}", name, why));
+                if scope.as_deref() == Some("input") {
+                    unmeasured += 1;
+                }
+            }
         }
     }
     match sum {
+        // a sum without one of the inputs would read as the device's total, which it is not
+        Some(_) if unmeasured > 0 => out.push(format!(
+            "input readings not added up: {} of {} measured", inputs, inputs + unmeasured)),
         Some(j) if inputs > 1 => out.push(format!("input readings added up: {:.3} J", j)),
         Some(_) => {}
         None => out.push("no input reading measured: the readings are not added up (each covers part of the device)".into()),
@@ -355,6 +363,19 @@ mod tests {
         let lines = report("h:1", 2.0, &a, &b, None, None);
         assert_eq!(lines.iter().filter(|l| l.contains("10.000")).count(), 4, "{:?}", lines); // the gpu's too
         assert_eq!(lines.last().unwrap(), "input readings added up: 20.000 J");
+    }
+
+    #[test]
+    fn inputs_are_not_added_up_when_one_is_not_measured() {
+        let body = |gaps: i64| format!(r#"{{"sample": {{"instance_id": "i", "cycle_age_ms": 0, "interval_ms": 500}},
+            "power_scope": {{"PSU1": "input", "PSU2": "input", "PSU3": "input"}},
+            "energy": {{"PSU1": {{"joules": 1, "method": "counter", "since": 1, "covered_s": 1, "gaps": 0}},
+                        "PSU2": {{"joules": 1, "method": "counter", "since": 1, "covered_s": 1, "gaps": 0}},
+                        "PSU3": {{"joules": 1, "method": "counter", "since": 1, "covered_s": 1, "gaps": {gaps}}}}}}}"#);
+        let b = body(1).replace(r#""joules": 1, "#, r#""joules": 11, "#).replace(r#""covered_s": 1"#, r#""covered_s": 3"#);
+        let lines = report("h:1", 2.0, &snap(&body(0), 0.0), &snap(&b, 0.0), None, None);
+        assert!(lines.iter().any(|l| l.starts_with("PSU3") && l.contains("no measurement: a gap")), "{:?}", lines);
+        assert_eq!(lines.last().unwrap(), "input readings not added up: 2 of 3 measured");
     }
 
     #[test]
