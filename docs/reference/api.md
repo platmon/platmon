@@ -354,6 +354,8 @@ without warning colors.
 - A reading whose `sensor_meta` source id changes (another sensor under the same name) starts its total
   again, with a new `since`.
 - Add the totals as `power_scope` says (only `input` readings).
+- `platmon measure -- COMMAND` prints these differences over a command's run
+  ([interfaces.md](../guides/interfaces.md#measuring-a-commands-energy)).
 - Not kept in `/api/history`. The records of `/api/samples` carry it, so each record is a little larger.
 
 ### Optional metrics

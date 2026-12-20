@@ -69,6 +69,7 @@ The service starts with the install. Other ways in, all running the same server:
 platmon                        # live terminal view of this device; 1-7 switch views, q quits
 platmon 192.168.55.53          # another device
 platmon --once                 # one plain snapshot, for scripts and logs
+platmon measure -- make -j4    # the energy a command's run used, per power reading
 curl -s localhost:9797/text    # the same screen without the client
 curl -s localhost:9797/api/stats
 ```

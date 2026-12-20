@@ -291,3 +291,101 @@ fn version_is_the_version_file() {
     let version = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../VERSION")).trim();
     assert_eq!(text(&platmon(&["--version"]).stdout), format!("platmon {version}\n"));
 }
+
+/// A device of `watts` on one input reading (with energy totals; energy false: a server from before them),
+/// collecting every interval_ms from when it starts: each answer is the latest collection's at that moment.
+fn serve_device(watts: f64, interval_ms: u64, energy: bool) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let start = std::time::Instant::now();
+    std::thread::spawn(move || {
+        for c in listener.incoming().flatten() {
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            let n = (ms / interval_ms as f64).floor(); // collections done; the latest started at n intervals
+            let covered = n * interval_ms as f64 / 1000.0;
+            let totals = if !energy { String::new() } else if watts > 0.0 {
+                format!(r#", "energy": {{"VDD_IN": {{"joules": {:.3}, "method": "integrated", "since": 1.0, "covered_s": {covered:.3}, "gaps": 0}}}}"#,
+                        watts * covered)
+            } else {
+                r#", "energy": {}"#.to_string()
+            };
+            let body = format!(r#"{{"sample": {{"instance_id": "x", "sequence": {}, "cycle_age_ms": {}, "interval_ms": {interval_ms}}},
+                "power": {{"VDD_IN": {watts}}}, "power_scope": {{"VDD_IN": "input"}}{totals}}}"#, n as i64 + 1, ms - n * interval_ms as f64);
+            std::thread::spawn(move || answer(c, Some(&body)));
+        }
+    });
+    addr
+}
+
+/// A command that runs about `seconds`, prints "ran" and exits with `code`.
+fn slow_command(seconds: u32, code: i32) -> Vec<String> {
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
+    if cfg!(windows) { // ping waits a second between its echoes
+        v(&["cmd", "/c", &format!("ping -n {} 127.0.0.1 >nul & echo ran & exit /b {code}", seconds + 1)])
+    } else {
+        v(&["sh", "-c", &format!("sleep {seconds}; echo ran; exit {code}")])
+    }
+}
+
+fn measure(host: &str, extra: &[&str], command: &[String]) -> Output {
+    let mut args = vec!["measure", host];
+    args.extend_from_slice(extra);
+    args.push("--");
+    args.extend(command.iter().map(String::as_str));
+    platmon(&args)
+}
+
+#[test]
+fn measure_prints_each_reading_and_exits_with_the_commands_code() {
+    let r = measure(&serve_device(10.0, 100, true), &[], &slow_command(1, 3));
+    let err = text(&r.stderr);
+    assert_eq!(r.status.code(), Some(3), "{err}");
+    assert_eq!(text(&r.stdout).trim(), "ran"); // the command's own output, untouched
+    let row = err.lines().find(|l| l.starts_with("VDD_IN")).unwrap_or_else(|| panic!("{err}"));
+    let cols: Vec<&str> = row.split_whitespace().collect();
+    // joules, window s, avg W, method, scope: the window covers the run and up to one collection on each side
+    let (joules, window): (f64, f64) = (cols[1].parse().unwrap(), cols[2].parse().unwrap());
+    assert!((1.0..=2.5).contains(&window) && (joules - 10.0 * window).abs() < 0.01, "{err}");
+    assert_eq!(&cols[3..], ["10.00", "integrated", "input"], "{err}");
+}
+
+#[test]
+fn measure_above_idle() {
+    let r = measure(&serve_device(10.0, 100, true), &["--idle", "0.5"], &slow_command(1, 0));
+    let err = text(&r.stderr);
+    let row = err.lines().find(|l| l.starts_with("VDD_IN")).unwrap_or_else(|| panic!("{err}"));
+    // the same power idle and running: nothing above idle
+    assert!(r.status.code() == Some(0) && row.split_whitespace().nth(4) == Some("0.000"), "{err}");
+}
+
+#[test]
+fn measure_says_so_instead_of_numbers() {
+    let quick = if cfg!(windows) { vec!["cmd".to_string(), "/c".into(), "exit /b 0".into()] } else { vec!["true".to_string()] };
+    let r = measure(&serve_device(10.0, 1000, true), &[], &quick); // under two collections of 1 s
+    let err = text(&r.stderr);
+    assert!(r.status.code() == Some(0) && err.contains("no measurement: the run was shorter than two collections (2 s)")
+            && !err.contains("VDD_IN"), "{err}");
+    // no power reading, or a server from before the totals: refused before the command runs
+    for (addr, why) in [(serve_device(0.0, 100, true), "has no power reading to measure with"), (serve_device(10.0, 100, false), "no energy totals")] {
+        let r = measure(&addr, &[], &slow_command(1, 3));
+        let err = text(&r.stderr);
+        assert!(r.status.code() == Some(1) && err.contains(why) && r.stdout.is_empty(), "{err}");
+    }
+}
+
+#[test]
+fn measure_usage_and_a_command_that_cannot_run() {
+    let r = platmon(&["measure", "localhost"]);
+    assert!(r.status.code() == Some(2) && text(&r.stderr).contains("no command: give it after --"));
+    let r = measure(&serve_device(10.0, 100, true), &[], &["platmon-no-such-command".to_string()]);
+    assert!(r.status.code() == Some(127) && text(&r.stderr).contains("cannot run platmon-no-such-command"), "{}", text(&r.stderr));
+}
+
+#[cfg(unix)]
+#[test]
+fn measure_a_command_a_signal_ended_exits_as_a_shell_does() {
+    let command = ["sh", "-c", "sleep 1; kill -TERM $$"].map(String::from);
+    let r = measure(&serve_device(10.0, 100, true), &[], &command);
+    let err = text(&r.stderr);
+    assert!(r.status.code() == Some(128 + 15) && err.lines().any(|l| l.starts_with("VDD_IN")), "{err}"); // still measured
+}

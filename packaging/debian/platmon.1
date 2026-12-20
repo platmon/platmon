@@ -8,6 +8,14 @@ platmon \- view metrics from a platmon service
 .RB [ --once ]
 .RB [ --view " view" ]
 .br
+.B platmon measure
+.RI [ host[:port] ]
+.RB [ --idle
+.IR seconds ]
+.B --
+.I command
+.RI [ args ...]
+.br
 .B platmon
 .RB [ --help " | " --version ]
 .SH DESCRIPTION
@@ -30,6 +38,26 @@ Display command usage and exit.
 .TP
 .B --version
 Display the client version and exit.
+.SH MEASURE
+.B platmon measure
+runs
+.I command
+with the terminal's standard input, output and Ctrl+C, and prints on standard
+error, for each power reading of the service, the energy its run used: joules,
+the seconds covered, average watts and how the total is made (integrated or
+counter). Input readings are added up when all were measured; components are
+not. The window is the service's, from the collection before the run to the first one after it, so it
+can be up to one collection longer at each end. A run shorter than two
+collections, a restart or a gap prints no measurement instead of numbers.
+.TP
+.BI --idle " seconds"
+First measure that long without the command, and print each reading's joules
+above that idle power.
+.PP
+The exit status is the command's, 128 plus the signal number when a signal
+ended it, 127 when it cannot be found, 126 when it cannot be run, and 1 when the
+service cannot be read or
+has no power reading. A host named measure is written measure:9797.
 .SH KEYS
 In the live screen, keys 1 through 7 select views.
 Tab and the arrow keys switch views; q quits.
@@ -51,6 +79,8 @@ The client takes its target address from the command line.
 .B platmon 192.168.1.10:9797 2
 .br
 .B platmon --view power
+.br
+.B platmon measure --idle 10 -- make -j4
 .SH NOTES
 The Debian package provides platmon.service.
 After changing service configuration, restart it with

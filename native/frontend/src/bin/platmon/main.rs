@@ -3,6 +3,7 @@
 //! exit codes, messages and screens (the versioning contract); where this file names cli.py, it is that file.
 //!
 //!   platmon [host[:port]] [interval_sec] [--once | --view VIEW] [--version]   (default localhost:9797, 1 s)
+//!   platmon measure [host[:port]] [--idle SECONDS] -- command [args ...]      (measure.rs)
 //!
 //! On an interactive Unix terminal the live view is screen/ (term.rs draws it); --once, pipes and
 //! Windows print the plain screen, render.rs, which the server's /text answers with too.
@@ -13,6 +14,7 @@
 //! {"lines": screen(), "scroll": [offset, page], "attention": [[name, value, level], ...]} ({"keys", "view",
 //! "offset", "page"}: {"view", "offset"} after those keys), so tests/frontends/test_cli_screen.py can check
 //! frames without a terminal and test_ui_spec.py the attention list against the web page's.
+mod measure;
 #[cfg(unix)]
 mod term;
 
@@ -56,6 +58,9 @@ The service runs in the background: systemctl status platmon checks it (from a
 checkout: deploy/systemd/install.sh or deploy/docker/start.sh). In the live
 view 1-7, Tab or the arrow keys switch views and q quits. NO_COLOR=1 turns
 colors off; PLATMON_ASCII=1 draws with ASCII only.
+
+platmon measure [host] -- COMMAND prints the energy a command's run used
+(platmon measure -h); a host named measure is measure:9797.
 ";
 
 /// Text for stdout or stderr as Python's text streams write it: on Windows "\r\n" line ends, and in the
@@ -460,6 +465,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--screen-script"] {
         return screen_script();
+    }
+    if args.first().is_some_and(|a| a == "measure") {
+        measure::main(&args[1..]);
     }
     let a = parse_args(&args);
     let addr = if a.host.contains(':') { a.host.clone() } else { format!("{}:{}", a.host, PORT) };
