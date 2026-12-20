@@ -26,6 +26,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[cfg(feature = "cache-alloc")]
 mod alloc;
+mod battery_power;
 mod collect;
 mod config;
 mod elapsed;
@@ -44,7 +45,7 @@ mod slow;
 // shared/: the JSON writer and parser, and /text's screen, which the platmon command prints too
 use platmon_shared::{json, render};
 
-use collect::{observe, Collected, Collector};
+use collect::{observe, Collector};
 use json::Value;
 
 #[cfg(feature = "cache-alloc")]
@@ -207,12 +208,21 @@ fn serve(args: &[String]) {
     let (bind, port) = (cfg.text("http", "bind"), cfg.int("http", "port") as u16);
     let listener = http::bind(&bind, port).unwrap_or_else(|e| platform::fatal(1, &format!("platmon-server: cannot listen on {}: {}", http::shown(&bind, port), e)));
     let s = sampler.clone();
+    // a discharging battery's draw in each collection, from the battery group's latest observation
+    let battery = groups.iter().find(|g| g.name == "battery").cloned();
+    let mut battery_power = battery.as_ref().map(|b| battery_power::BatteryPower::new(b.stale_ns()));
     std::thread::Builder::new().name("sampler".into()).spawn(move || {
         static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        s.run(|| c.collect().map(Collected::to_value), &STOP)
+        s.run(|| c.collect().map(|mut col| {
+            if let (Some(b), Some(bp)) = (&battery, &mut battery_power) {
+                bp.add(&mut col, b.latest().as_deref(), metadata::clock());
+            }
+            col.to_value()
+        }), &STOP)
     }).expect("cannot start the sampler");
     for g in &groups {
-        g.start(observe::reader(&g.name, &cfg));
+        let read = observe::reader(&g.name, &cfg);
+        g.start(if g.name == "battery" { battery_power::reader(read) } else { read });
     }
     println!("platmon http on {}", http::shown(&bind, port));
     let web = cfg.flag("http", "web").then_some(web_dir.clone()).flatten();

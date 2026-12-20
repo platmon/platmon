@@ -465,7 +465,9 @@ fn check(stats: &mut Value, sensors: &Value, required: &Value, passive: &Value, 
             continue; // never published: no pointer to nothing, nor a non-standard one
         };
         let span = info.get("span").and_then(valid).filter(|_| same_clock && is_number(value));
-        if is_number(value) && span.is_none() {
+        // a value held from another group's read (a battery's, battery_power.rs): no read of this collection
+        let held = info.get("held") == Some(&Value::Bool(true));
+        if is_number(value) && span.is_none() && !held {
             problems.push("a value without a valid read".into());
         }
         let mut m = Value::obj();
@@ -477,6 +479,8 @@ fn check(stats: &mut Value, sensors: &Value, required: &Value, passive: &Value, 
         if let Some(s) = span {
             reads.push(s);
             timed.push(ptr);
+        } else if held {
+            timed.push(ptr); // described, and not part of the data age
         }
     }
     if expected.iter().any(|(p, v)| is_number(v) && !timed.contains(&p.as_str())) {
@@ -574,6 +578,25 @@ mod tests {
         assert!(stats.get("counters").is_none());
         assert_eq!(stats.get("energy").unwrap().to_string(false),
                    r#"{"RAPL package-0":{"joules":7.5,"method":"counter","since":1.0,"covered_s":1.0,"gaps":0}}"#);
+    }
+
+    #[test]
+    fn a_held_battery_value_is_described_without_a_read_and_keeps_the_data_age() {
+        let mut st = json::parse(r#"{"power": {"battery BAT0": 10.0}}"#).unwrap();
+        let mut records = Value::obj();
+        records.set("/power/battery BAT0", json::parse(r#"{"id": "src1:b", "provider": "power_supply", "unit": "watt", "span": null, "held": true}"#).unwrap());
+        let span = |a: i64, b: i64| Value::Arr(vec![a.into(), b.into()]);
+        let mut required = Value::obj();
+        for n in REQUIRED_READS {
+            required.set(n, span(1_100, 1_200));
+        }
+        let (meta, oldest, problem) = check(&mut st, &records, &required, &Value::obj(), true, 1_000, 2_000);
+        assert_eq!((problem, oldest), (None, Some(1_100))); // the battery's older read is not this snapshot's age
+        assert_eq!(meta.get("/power/battery BAT0").unwrap().to_string(false),
+                   r#"{"id":"src1:b","provider":"power_supply","identity_basis":null,"unit":"watt","read":null}"#);
+        // without the mark, the same record is a value without a read
+        records.set("/power/battery BAT0", json::parse(r#"{"id": "src1:b", "span": null}"#).unwrap());
+        assert!(check(&mut st, &records, &required, &Value::obj(), true, 1_000, 2_000).2.is_some());
     }
 
     #[test]
