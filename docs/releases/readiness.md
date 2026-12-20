@@ -5,7 +5,7 @@
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: being prepared
->   (2026-12-20); CI passes, the Orin's checks and 24 h soak are open; no Windows soak (the owner).
+>   (2026-12-20); CI passed, the Orin's checks passed and `platmon measure` read its `VDD_IN`; its 24 h soak is running; no Windows soak (the owner).
 > - 1.11.0, the frontends in `platmon-frontend` without Python (the web page, the `platmon` command in Rust,
 >   the new tray `platmon-tray`): published 2026-11-25 and in the APT repository. CI passed on every merged change; the Orin's
 >   user unit passed its checks and a 24 h soak but for one descriptor reading, and the desktop's candidate
@@ -62,12 +62,14 @@ Verified for this release so far:
 | check | result |
 | --- | --- |
 | CI on each merged PR (#256 to #276) | passed |
+| CI on #277's head `e2c803d` (run 50599041954) | all jobs passed, including `native`, the packages and the userspace containers |
+| the Orin (L4T R36.5.2), the CI packages of `e2c803d` (`SHA256SUMS` OK, the arm64 debs checked again on the Orin): the arm64 deb's server (`ed0b54f24412a1c6`) as a user unit (`install_user.sh`), beside the production service, 2026-12-20 | `deploy_check.py checks` 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, stop with the `nvidia-smi` probe, end); the production service untouched (active, `NRestarts=0`) |
+| the same, `platmon measure localhost:19797` from the arm64 `platmon-frontend` (1 s interval) | `-- sleep 30`: `VDD_IN` 140.1 J, 4.52 W, against 4.52 W averaged from `/api/stats` over the run (30 reads); `--idle 20 --` 30 s of six `yes`: `VDD_IN` 201.6 J, 6.50 W, 63.1 J above idle, against 6.42 W from `/api/stats` (28 reads, fewer at the window's ends); `VDD_CPU_GPU_CV` 59.9 J above idle, `VDD_SOC` 0.6 J |
 
 Open:
 
-- CI on this release's PR and on `main` after it.
-- The Orin: the CI packages' arm64 server as a user unit, `deploy_check.py checks` and `soak --hours 24`;
-  `platmon measure` against its `VDD_IN` (#270 checked it against stand-in servers only).
+- CI on `main` after this release's PR.
+- The Orin's `soak --hours 24`, started 2026-12-20 17:11 KST.
 - Not part of this gate (the owner, 2026-12-20): the desktop's Windows checks and 24 h soak. Windows is
   checked by CI's `native-windows` job only (unit tests, the smoke test with the zip, the installer); the
   re-check of 1.11.0's growth failure moves to the next release's Windows soak.
