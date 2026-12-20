@@ -44,7 +44,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -140,7 +141,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -233,7 +235,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -329,7 +332,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -438,7 +442,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -531,7 +536,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -630,7 +636,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -783,7 +790,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -918,7 +926,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1011,7 +1020,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1104,7 +1114,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1227,7 +1238,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1320,7 +1332,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1551,7 +1564,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1655,7 +1669,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1748,7 +1763,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1841,7 +1857,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,
@@ -1982,7 +1999,8 @@
    "processes": {
     "enabled": false,
     "interval": 5.0,
-    "top": 10
+    "top": 10,
+    "power_estimate": false
    },
    "http": {
     "enabled": true,

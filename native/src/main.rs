@@ -36,6 +36,7 @@ mod history;
 mod http;
 mod metadata;
 mod platform;
+mod power_estimate;
 mod pystr;
 mod replay;
 mod runtime;
@@ -221,6 +222,14 @@ fn serve(args: &[String]) {
         }), &STOP)
     }).expect("cannot start the sampler");
     for g in &groups {
+        #[cfg(target_os = "linux")]
+        let read = if g.name == "processes" && cfg.flag("processes", "power_estimate") {
+            let s = sampler.clone();
+            observe::processes_estimating(&cfg, Box::new(move || s.current_value(metadata::clock)))
+        } else {
+            observe::reader(&g.name, &cfg)
+        };
+        #[cfg(not(target_os = "linux"))]
         let read = observe::reader(&g.name, &cfg);
         g.start(if g.name == "battery" { battery_power::reader(read) } else { read });
     }
