@@ -99,7 +99,9 @@ VDD_CPU_GPU_CV         8.400        4.0      2.10  integrated  component
   table, as on Windows) or predates energy totals (1.11.0 and earlier).
 - `--idle SECONDS` measures that long without the command first; each reading's "above idle" is its
   joules less the idle watts over its window.
-- Battery power is not a power reading, so a laptop on battery has nothing to measure here yet.
+- On battery, the battery's draw is measured from the battery group's readings, which change once per
+  `[battery] interval` (10 s at the shortest): measure minutes, not seconds
+  ([battery.md](../reference/battery.md#battery-power)).
 - A host named `measure` is `measure:9797`.
 
 ## Web dashboard

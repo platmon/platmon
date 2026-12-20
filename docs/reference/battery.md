@@ -27,7 +27,8 @@ reported as a problem.
        "capacity_level": "Normal", "technology": "Li-ion", "health": null,
        "charge_now_uah": 3026000, "charge_full_uah": 3400000, "charge_full_design_uah": 4023000,
        "energy_now_uwh": null, "energy_full_uwh": null, "energy_full_design_uwh": null,
-       "current_ua": 0, "power_uw": null, "voltage_uv": 16436000, "cycle_count": 237, "temp_c": null}
+       "current_ua": 0, "power_uw": null, "voltage_uv": 16436000, "cycle_count": 237, "temp_c": null,
+       "power_changed_at": null}
     ],
     "external": [{"name": "ADP1", "type": "Mains", "online": true}]
   }
@@ -77,10 +78,42 @@ reported.
   below 0 °C). Fuel-gauge drivers (an I²C gauge on a board or a phone) have it; ACPI laptop batteries do
   not, and there it is `null`. It stays with the battery it belongs to rather than in `/api/stats`'s
   `temperature` table: it is read on this group's cadence, never in the 1 s cycle.
+- `power_changed_at`: the wall time (Unix seconds) of the reading in which the battery's power value
+  (`power_uw`, else `current_ua`) differed from the reading before it; `null` until the service has seen
+  a change, or without such a value. Many drivers refresh or smooth that value less often than it is
+  read, so two equal readings may be one held value, or a real repeat: this says when the value last
+  changed, not that a reading is fresh. Not in the server's history.
 
 `external` holds every other supply (`Mains`, `USB` and its subtypes, `Wireless`) with `name`, `type` and
 `online`. Those say whether power is coming in, not how much charge is stored, so nothing else is read
 from them.
+
+## Battery power
+
+While a battery is `Discharging`, its draw is also a power reading in `/api/stats`, as `battery NAME`
+in `power` ([api.md](api.md#power-scope)), so the energy totals and `platmon measure` include it:
+
+- The watts are |`power_uw`|, else |`current_ua`| × `voltage_uv` (the drivers' signs differ), from this
+  group's latest observation: the 1 s collection copies it and never reads the battery itself (an ACPI read
+  is a firmware call). It is left out while the battery charges, is full or not charging (then it is not
+  the system's draw), and when the observation is stale.
+- `power_scope` `input`, or `null` where the device already has an input reading (a laptop's RAPL `psys`),
+  so the two are not added up. Its `sensor_meta` entry has `read: null` (the read was this group's, not the
+  collection's) and does not count in the snapshot's `data_age_ms`.
+- Its energy total is `integrated` between this group's own reads (trapezoids at each observation), so it
+  moves once per `[battery] interval`, and stops at a charge, a stale observation or a restart.
+
+**For a measurement**, lower the interval to its floor, 10 s:
+
+```ini
+[battery]
+interval = 10
+```
+
+The cost is one battery reading every 10 s: on an ACPI laptop about 100 ms of waiting on firmware each
+time (0.6 ms CPU, measured above), on its own thread, and a wake of the battery's controller. The core
+cycle is untouched. Even at 10 s, a run shorter than a minute or so is too short for the battery's
+reading; `power_changed_at` shows how often the driver actually refreshes the value.
 
 ## Where it is shown
 

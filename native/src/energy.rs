@@ -67,7 +67,14 @@ impl Energy {
             let read = m.and_then(|m| m.get("read")).filter(|r| !r.is_null());
             let mid = read.and_then(|r| Some((number(r.get("started_offset_ms")?)? + number(r.get("completed_offset_ms")?)?) / 2.0));
             let at = started + mid.map_or(0, |ms| (ms * 1e6) as i64);
-            let counter = key.strip_prefix("power/").and_then(|k| counters.get(k)).and_then(number);
+            // a counter: its joules, or {"joules", "method"} for one the collector integrated itself (a battery)
+            let entry = key.strip_prefix("power/").and_then(|k| counters.get(k));
+            let counter = entry.and_then(|c| number(c).or_else(|| c.get("joules").and_then(number)));
+            let method = match entry.and_then(|c| c.get("method")) {
+                Some(Value::Str(m)) => m.clone(),
+                _ if counter.is_some() => "counter".into(),
+                _ => "integrated".into(),
+            };
             let fresh = Track { id: id.clone(), joules: 0.0, since: started_at, covered_ns: 0, gaps: 0, last: Some((at, *w, counter)) };
             let t = match self.tracks.iter_mut().position(|(k, _)| k == key) {
                 Some(i) if self.tracks[i].1.id == id => &mut self.tracks[i].1,
@@ -88,7 +95,7 @@ impl Energy {
             t.last = Some((at, *w, counter));
             let mut e = Value::obj();
             e.set("joules", Value::Float(round_to(t.joules, 3)));
-            e.set("method", if counter.is_some() { "counter" } else { "integrated" }.into());
+            e.set("method", method.as_str().into());
             e.set("since", Value::Float(t.since));
             e.set("covered_s", Value::Float(round_to(t.covered_ns as f64 / 1e9, 3)));
             e.set("gaps", t.gaps.into());
@@ -194,5 +201,18 @@ mod tests {
         step(&mut e, 6.0, 150.0, 14); // after a gap: a new segment from this read
         let s = step(&mut e, 6.0, 151.0, 15);
         assert_eq!(total(&s), r#"{"VDD_IN":{"joules":11.0,"method":"counter","since":10.0,"covered_s":3.0,"gaps":1}}"#);
+    }
+
+    #[test]
+    fn a_collector_integrated_total_keeps_its_method() {
+        let mut e = Energy::default();
+        for (at_s, joules) in [(10, 0.0), (11, 0.0), (12, 120.0)] {
+            let mut stats = parse(r#"{"power": {"battery BAT0": 10.0}, "power_scope": {}, "power_parent": {}}"#).unwrap();
+            let counters = parse(&format!(r#"{{"battery BAT0": {{"joules": {}, "method": "integrated"}}}}"#, joules)).unwrap();
+            e.add(&mut stats, &Value::obj(), &counters, at_s * S, at_s as f64, 5 * S);
+            if at_s == 12 {
+                assert_eq!(total(&stats), r#"{"battery BAT0":{"joules":120.0,"method":"integrated","since":10.0,"covered_s":2.0,"gaps":0}}"#);
+            }
+        }
     }
 }

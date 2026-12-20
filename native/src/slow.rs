@@ -114,6 +114,16 @@ impl Slow {
         o
     }
 
+    /// The last published observation, if any.
+    pub fn latest(&self) -> Option<Arc<Observation>> {
+        self.state.lock().unwrap().last.clone()
+    }
+
+    /// After this long from its start an observation is stale (3 intervals).
+    pub fn stale_ns(&self) -> i64 {
+        self.stale_ns
+    }
+
     /// This group's /api/observations entry (Slow.view); now() is read under the lock.
     pub fn entry(&self, now: impl FnOnce() -> i64) -> Value {
         let (now, last, since) = {

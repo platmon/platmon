@@ -163,7 +163,8 @@ row, not the CPU id). A value left out has no pointer; a `null` value can have o
 - `read`: when platmon read the value, as offsets from the collection's start (`sample.started_at`): from
   the start of the first read it took to the end of the last. A power rail computed from voltage × current
   spans both reads (they are not one instant). Label and name reads are not part of it. `null` for a
-  value that was not read, or whose record does not fit the collection.
+  value that was not read, or whose record does not fit the collection, and for a battery's power, read by
+  the battery group ([battery.md](battery.md#battery-power)), which does not count in `data_age_ms`.
 - `unit`: `celsius`, `watt`, `rpm`, `percent` or `hertz`; the value's unit as reported (`freq` in Hz).
 - `id`: `src1:` and the SHA-256 of a canonical JSON descriptor (sorted keys, no spaces: version,
   provider, unit, basis, where): the source, not the label, value, position, host or reading time. Two
@@ -354,6 +355,9 @@ is a power reading, from the difference of its `energy_uj` counter between two c
   collector reports `permission_denied` for each (`state` `error` where no other power reading exists).
 - `sensor_meta`: `provider` `powercap`, `unit` `watt`.
 
+A discharging battery is a power reading too, `battery BAT0`, `input` (or `null` beside another input), from
+the battery observation's latest reading: see [battery.md](battery.md#battery-power).
+
 ### Energy
 
 `energy` (from the service; added after 1.11.0, `schema_version` stays 1) carries, for each reading in
@@ -372,7 +376,8 @@ is a power reading, from the difference of its `energy_uj` counter between two c
   value has no read). What changes between two collections is not seen, so the precision is that of
   `interval_ms`: a 1 s interval suits a run of tens of seconds or more, not a burst within one interval.
   `counter`: the difference of a counter read from the hardware (RAPL), between the same reads; exact
-  between collections, so only the window's two ends are as coarse as the interval.
+  between collections, so only the window's two ends are as coarse as the interval. A battery's total is
+  `integrated` between the battery group's own reads, so it moves once per `[battery] interval`.
 - `covered_s`: the time the total covers. `gaps`: how many times it did not join two reads. A failed or
   dropped collection, a reading missing from a snapshot, or two reads further apart than
   `max(3 × interval, 5 s)` is a gap: the total and `covered_s` stay as they were, never bridged by a guess.
