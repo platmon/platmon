@@ -8,7 +8,7 @@
 >   was there, then as a service on the boards and with the released Hub. CI's `native` job compares with
 >   the recorded answers (`tools/equivalence/golden/`), regression data that `--bless` rewrites after an
 >   intended change ([ADR 0002](../docs/development/adr/0002-api-contract-not-python-answers.md)).
-> - The Windows build collects every group except pressure, NPU, power, fans, power mode and board info;
+> - The Windows build collects every group except pressure, power, fans, power mode and board info;
 >   an experimental zip from 1.8.0, supported on Windows 11 with an installer from the release after 1.9.0
 >   ([Windows](#windows)).
 
@@ -816,6 +816,13 @@ On `x86_64-pc-windows-msvc`:
     clocks (`D3DKMT_NODE_PERFDATA`); a driver that reports none is `not_exposed`, and Intel's reports none
     while the GPU sleeps (measured on Meteor Lake: most idle collections), which is `no_data` once the
     adapter has reported its clocks. `driver` is the adapter's name, `provider` `pdh_gpu_engine`.
+  - `npu` (`npu`): the first compute-only hardware adapter, how Windows presents an NPU (MCDM; only
+    `D3DKMTEnumAdapters3` with `IncludeComputeOnly` lists it, so the GPU above never picks it), read as the
+    GPU: `usage` from the same PDH `GPU Engine` reading, `freq` and `max_freq` from its first engine's node
+    performance data, `driver` the driver's description (a compute-only adapter has no registry name),
+    `provider` `pdh_gpu_engine`. With no compute-only adapter `npu` is `null`, `not_detected`. A GPU
+    installed as compute-only (a data-center card in MCDM mode) would be reported here too. Measured on
+    Meteor Lake (Intel AI Boost, 2026-12-20): idle `0.0`, 333 MHz of 1.4 GHz.
   - `temperature`: each hardware GPU's temperature from its adapter performance data
     (`D3DKMT_ADAPTER_PERFDATA`, what Task Manager shows; a driver that reports none, often an integrated
     GPU's, is `not_exposed`), keyed by the adapter's name, provider `d3dkmt`; and each drive's own
@@ -823,9 +830,9 @@ On `x86_64-pc-windows-msvc`:
     bridges are `not_exposed`, also when the query fails as a device error, `ERROR_IO_DEVICE`, as some
     virtual disks answer it), keyed by its model, provider `storage_temperature`. A repeated name gets
     ` (gpuN)` or ` (PhysicalDriveN)`. Windows has no API for the CPU's temperature, so there is none.
-  - `sensor_meta` covers the CPU clocks, the GPU and temperatures, as on Linux (`device_channel`: the CPU
+  - `sensor_meta` covers the CPU clocks, the GPU, the NPU and temperatures, as on Linux (`device_channel`: the CPU
     number, the adapter's LUID, node and position and name, the `PhysicalDriveN` number).
-  - The other optional groups (NPU, power, fans, power mode, board info) are `unavailable` with
+  - The other optional groups (power, fans, power mode, board info) are `unavailable` with
     `unsupported_platform`. Pressure is left out, as when it is off, whatever `platmon.ini` says: Windows
     has no stall-time accounting ([pressure.md](../docs/reference/pressure.md#windows)).
   - Slow groups, all of Linux's: storage, the volumes by their GUID and each drive's partitions
