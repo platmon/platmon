@@ -62,10 +62,25 @@ frequency and idle states (a CPU second costs the same at any clock), and power 
 CPU at all. On a Jetson, `VDD_CPU_GPU_CV` measures CPU and GPU together, so a GPU-heavy process's power
 is credited to whoever uses the CPU. Read it as a ranking of who drives the power, not as watts to bill.
 
+A process that exits during a window is not read at the end of it, so its share goes to the processes
+that remain: right after a load stops, the next observation credits its watts to the others (measured
+below: 2.4 to 5.9 W on a Jetson). It is right again from the observation after.
+
+Checked on a Jetson Orin Nano (L4T R36.5.2, `VDD_IN` as the input, 5 s observations, 150 s per phase),
+against the measured `VDD_IN` above its idle:
+
+| Load | Measured | `total_w` / `dynamic_w` | Per process |
+| --- | --- | --- | --- |
+| idle | 4.48 W | 4.46-4.53 / 0.01-0.08 | - |
+| `stress --cpu 4` | 7.18 W (2.70 above idle) | 7.19-7.24 / 2.73-2.78 | the 4 workers 2.72-2.76 W together (99 % of `dynamic_w`), within ~2 % of the measured rise |
+| a CUDA busy kernel, GPU at 100 % | 10.78 W (6.30 above idle) | 10.75-10.87 / 6.3-6.4 | the GPU process 0.3-1.5 W (5-23 %); the rest spread over CPU users, up to 2 W each |
+
+So the totals are within about 1 % of the measured power, CPU-bound work is attributed well, and GPU work
+is not: its power goes to whoever uses the CPU, and the ranking is wrong too. No x86 host was checked.
+
 Why in the server: decided on #254, as an opt-in, labelled experiment beside this observation, so a
 client does not have to join `/api/observations` and `/api/stats` itself. The rule that `/api/stats`
-reports only what platmon reads still holds. Not yet checked against a measured total on a board: the
-error is to be documented here once it is.
+reports only what platmon reads still holds.
 
 ## Fields
 
