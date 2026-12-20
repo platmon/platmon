@@ -21,6 +21,7 @@ struct Total {
 
 struct Snapshot {
     instance: String,
+    scope: &'static str,
     totals: Vec<Total>,
 }
 
@@ -45,23 +46,38 @@ fn snapshot(stats: &Value) -> Option<(&'static str, Snapshot)> {
                          since: e.get("since")?.to_py(), gaps: num(e.get("gaps")?)? as i64 })
         }).collect();
         if !totals.is_empty() {
-            return Some((scope, Snapshot { instance, totals }));
+            return Some((scope, Snapshot { instance, scope, totals }));
         }
     }
     None
 }
 
-/// The device's average watts between two snapshots: each total's joules over its own covered seconds,
-/// added up. None when a total restarted, has a gap, or covered nothing in between.
-fn average(a: &Snapshot, b: &Snapshot) -> Option<f64> {
-    if a.instance != b.instance || a.totals.len() != b.totals.len() {
-        return None;
+enum Window {
+    /// the device's average watts: each total's joules over its own covered seconds, added up
+    Watts(f64),
+    /// a total covered nothing new (a battery not read again since): the window is not over yet
+    Open,
+    /// a total restarted or has a gap, the readings' scope changed, or the snapshots are of another service run
+    Broken,
+}
+
+fn average(a: &Snapshot, b: &Snapshot) -> Window {
+    if a.instance != b.instance || a.scope != b.scope || a.totals.len() != b.totals.len() {
+        return Window::Broken;
     }
-    b.totals.iter().try_fold(0.0, |sum, y| {
-        let x = a.totals.iter().find(|x| x.key == y.key)?;
+    let mut sum = 0.0;
+    for y in &b.totals {
+        let Some(x) = a.totals.iter().find(|x| x.key == y.key) else { return Window::Broken };
+        if x.since != y.since || x.gaps != y.gaps {
+            return Window::Broken;
+        }
         let covered = y.covered - x.covered;
-        (x.since == y.since && x.gaps == y.gaps && covered > 0.0).then(|| sum + (y.joules - x.joules) / covered)
-    })
+        if covered <= 0.0 {
+            return Window::Open;
+        }
+        sum += (y.joules - x.joules) / covered;
+    }
+    Window::Watts(sum)
 }
 
 pub struct Estimator {
@@ -69,11 +85,14 @@ pub struct Estimator {
     last: Option<Snapshot>,
     /// (elapsed ns, average watts) of the windows of the last IDLE_WINDOW_NS
     recent: VecDeque<(i64, f64)>,
+    /// the readings those windows measured: other readings (a battery that stopped discharging, so the
+    /// RAPL package took over) are another total, whose idle starts again
+    measured: (&'static str, Vec<Value>),
 }
 
 impl Estimator {
     pub fn new(stats: Stats) -> Estimator {
-        Estimator { stats, last: None, recent: VecDeque::new() }
+        Estimator { stats, last: None, recent: VecDeque::new(), measured: ("", Vec::new()) }
     }
 
     /// The `power_estimate` of one processes observation at now (elapsed ns). cpu_total: the CPU percent of
@@ -91,13 +110,25 @@ impl Estimator {
                 return unavailable(out, "no_power_reading");
             }
         };
-        let watts = self.last.as_ref().and_then(|a| average(a, &snap));
         let keys: Vec<Value> = snap.totals.iter().map(|t| t.key.as_str().into()).collect();
-        self.last = Some(snap);
-        let Some(watts) = watts else {
-            return unavailable(out, "warmup"); // the first window, or one with a gap or a restart
+        let watts = match self.last.as_ref().map(|a| average(a, &snap)) {
+            Some(Window::Watts(w)) => {
+                self.last = Some(snap);
+                if self.measured.0 != scope || self.measured.1 != keys {
+                    self.recent.clear();
+                    self.measured = (scope, keys.clone());
+                }
+                self.recent.push_back((now, w));
+                w
+            }
+            // nothing new to measure: the window goes on from the same start, and the last one's total stands
+            Some(Window::Open) if !self.recent.is_empty() => self.recent.back().unwrap().1,
+            Some(Window::Open) => return unavailable(out, "warmup"),
+            _ => {
+                self.last = Some(snap);
+                return unavailable(out, "warmup"); // the first window, or one with a gap or a restart
+            }
         };
-        self.recent.push_back((now, watts));
         while self.recent.front().is_some_and(|(t, _)| now - t > IDLE_WINDOW_NS) {
             self.recent.pop_front();
         }
@@ -189,6 +220,35 @@ mod tests {
         assert_eq!((show(&v, "reason"), show(&v, "processes"), show(&v, "total_w")), (r#""warmup""#.into(), "null".into(), "null".into()));
         *stats_now.lock().unwrap() = Some(stats("j", "input", 12.0, 3.0, 1)); // a restart
         assert_eq!(show(&e.estimate(6 * S, Some(1.0), &[]), "reason"), r#""warmup""#);
+    }
+
+    #[test]
+    fn a_total_that_moves_only_at_its_own_reads_is_measured_between_them() {
+        // a battery read every 10 s and observations every 5 s: joules and covered_s step together at its reads
+        let (mut e, stats_now) = estimator();
+        *stats_now.lock().unwrap() = Some(stats("i", "input", 0.0, 0.0, 0));
+        e.estimate(0, None, &[]);
+        *stats_now.lock().unwrap() = Some(stats("i", "input", 0.0, 0.0, 0)); // not read again yet
+        assert_eq!(show(&e.estimate(5 * S, Some(1.0), &[]), "reason"), r#""warmup""#);
+        *stats_now.lock().unwrap() = Some(stats("i", "input", 200.0, 10.0, 0));
+        assert_eq!(show(&e.estimate(10 * S, Some(1.0), &[]), "total_w"), "20.0");
+        let v = e.estimate(15 * S, Some(1.0), &[(1, Some(1.0))]); // the window goes on: the last total stands
+        assert_eq!((show(&v, "reason"), show(&v, "total_w"), show(&v, "idle_w")), ("null".into(), "20.0".into(), "20.0".into()));
+        *stats_now.lock().unwrap() = Some(stats("i", "input", 500.0, 20.0, 0)); // 300 J over the 10 s since
+        let v = e.estimate(20 * S, Some(1.0), &[(1, Some(1.0))]);
+        assert_eq!((show(&v, "total_w"), show(&v, "idle_w"), show(&v, "processes")), ("30.0".into(), "20.0".into(), r#"[{"pid":1,"watts":10.0}]"#.into()));
+    }
+
+    #[test]
+    fn other_readings_start_the_idle_again() {
+        let (mut e, stats_now) = estimator();
+        for (at, scope, joules, covered) in [(0, "input", 0.0, 0.0), (5, "input", 10.0, 5.0), (10, "package", 0.0, 0.0)] {
+            *stats_now.lock().unwrap() = Some(stats("i", scope, joules, covered, 0));
+            e.estimate(at * S, Some(1.0), &[]);
+        }
+        *stats_now.lock().unwrap() = Some(stats("i", "package", 40.0, 5.0, 0)); // 8 W: not compared with the 2 W input
+        let v = e.estimate(15 * S, Some(1.0), &[]);
+        assert_eq!((show(&v, "scope"), show(&v, "idle_w"), show(&v, "idle_window_s")), (r#""package""#.into(), "8.0".into(), "0.0".into()));
     }
 
     #[test]

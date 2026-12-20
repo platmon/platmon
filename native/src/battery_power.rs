@@ -74,6 +74,8 @@ struct Track {
     /// (middle of the observation's read on the elapsed clock, watts); None: the next read starts a segment
     last: Option<(i64, f64)>,
     joules: f64,
+    /// the seconds the joules cover: they move together, at the battery's reads
+    covered_s: f64,
 }
 
 /// Each core collection's battery readings from the battery group's latest observation.
@@ -104,7 +106,7 @@ impl BatteryPower {
                 let i = match self.tracks.iter().position(|t| t.key == key) {
                     Some(i) => i,
                     None => {
-                        self.tracks.push(Track { key: key.clone(), observation: 0, last: None, joules: 0.0 });
+                        self.tracks.push(Track { key: key.clone(), observation: 0, last: None, joules: 0.0, covered_s: 0.0 });
                         self.tracks.len() - 1
                     }
                 };
@@ -112,6 +114,7 @@ impl BatteryPower {
                 if t.observation != o.id { // a new read of the battery: the segment since the last one
                     if let Some((t0, w0)) = t.last.filter(|(t0, _)| at > *t0 && at - *t0 <= self.stale_ns) {
                         t.joules += (w0 + w) / 2.0 * (at - t0) as f64 / 1e9;
+                        t.covered_s += (at - t0) as f64 / 1e9;
                     }
                     t.last = Some((at, w));
                     t.observation = o.id;
@@ -143,10 +146,11 @@ impl BatteryPower {
             record.set("span", Value::Null);
             record.set("held", Value::Bool(true));
             col.sensors.push((pointer(&["power", &key]), record));
-            let joules = self.tracks.iter().find(|t| t.key == key).map_or(0.0, |t| t.joules);
+            let (joules, covered_s) = self.tracks.iter().find(|t| t.key == key).map_or((0.0, 0.0), |t| (t.joules, t.covered_s));
             let mut c = Value::obj();
             c.set("joules", Value::Float(joules));
             c.set("method", "integrated".into());
+            c.set("covered_s", Value::Float(covered_s));
             if !matches!(col.counters, Value::Obj(_)) {
                 col.counters = Value::obj();
             }
@@ -188,14 +192,14 @@ mod tests {
         let o1 = obs(1, 100, &bat("Discharging", -10_000_000));
         let c = step(&mut bp, Some(&o1), 100);
         assert_eq!(c.stats.to_string(false), r#"{"power":{"battery BAT0":10.0},"power_scope":{"battery BAT0":"input"},"power_parent":{}}"#);
-        assert_eq!(c.counters.to_string(false), r#"{"battery BAT0":{"joules":0.0,"method":"integrated"}}"#);
+        assert_eq!(c.counters.to_string(false), r#"{"battery BAT0":{"joules":0.0,"method":"integrated","covered_s":0.0}}"#);
         let (ptr, rec) = &c.sensors[0];
         assert_eq!((ptr.as_str(), rec.get("held"), rec.get("span")), ("/power/battery BAT0", Some(&Value::Bool(true)), Some(&Value::Null)));
         // the same observation in the next collections: copied, nothing added
-        assert_eq!(step(&mut bp, Some(&o1), 105).counters.to_string(false), r#"{"battery BAT0":{"joules":0.0,"method":"integrated"}}"#);
+        assert_eq!(step(&mut bp, Some(&o1), 105).counters.to_string(false), r#"{"battery BAT0":{"joules":0.0,"method":"integrated","covered_s":0.0}}"#);
         let o2 = obs(2, 110, &bat("Discharging", 14_000_000)); // positive while discharging on another driver
         let c = step(&mut bp, Some(&o2), 110);
-        assert_eq!(c.counters.to_string(false), r#"{"battery BAT0":{"joules":120.0,"method":"integrated"}}"#); // (10 + 14) / 2 x 10 s
+        assert_eq!(c.counters.to_string(false), r#"{"battery BAT0":{"joules":120.0,"method":"integrated","covered_s":10.0}}"#); // (10 + 14) / 2 x 10 s
         assert_eq!(c.stats.get("power").unwrap().to_string(false), r#"{"battery BAT0":14.0}"#);
     }
 
@@ -207,9 +211,9 @@ mod tests {
         assert_eq!(charging.stats.to_string(false), r#"{"power":{},"power_scope":{},"power_parent":{}}"#);
         assert!(charging.sensors.is_empty() && charging.counters.to_string(false) == "{}");
         let c = step(&mut bp, Some(&obs(3, 120, &bat("Discharging", -10_000_000))), 120);
-        assert_eq!(c.counters.to_string(false), r#"{"battery BAT0":{"joules":0.0,"method":"integrated"}}"#); // not across the charge
+        assert_eq!(c.counters.to_string(false), r#"{"battery BAT0":{"joules":0.0,"method":"integrated","covered_s":0.0}}"#); // not across the charge
         let o = obs(4, 130, &bat("Discharging", -10_000_000));
-        assert_eq!(step(&mut bp, Some(&o), 130).counters.to_string(false), r#"{"battery BAT0":{"joules":100.0,"method":"integrated"}}"#);
+        assert_eq!(step(&mut bp, Some(&o), 130).counters.to_string(false), r#"{"battery BAT0":{"joules":100.0,"method":"integrated","covered_s":10.0}}"#);
         assert!(step(&mut bp, Some(&o), 161).stats.get("power").unwrap().to_string(false) == "{}"); // stale
         assert!(step(&mut bp, None, 162).sensors.is_empty()); // the group is off
         let empty = obs(5, 163, r#"{"name": "BAT0", "present": false, "status": "Discharging", "power_uw": 1}"#);
