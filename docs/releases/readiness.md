@@ -4,8 +4,10 @@
 > - Release gates and evidence per version, newest first (1.12.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
->   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: being prepared
->   (2026-12-20); CI passed, the Orin's checks passed and `platmon measure` read its `VDD_IN`; the Orin's and a Windows laptop's checks and 24 h soaks passed; the Windows reading before requests is noise (below).
+>   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: published
+>   2026-12-22 and in the APT repository. CI passed on every merged change; the Orin's user unit and a Windows
+>   laptop's candidate service passed their checks and 24 h soaks, and `platmon measure` read the Orin's
+>   `VDD_IN`; the re-check of 1.11.0's Windows growth reading found noise.
 > - 1.11.0, the frontends in `platmon-frontend` without Python (the web page, the `platmon` command in Rust,
 >   the new tray `platmon-tray`): published 2026-11-25 and in the APT repository. CI passed on every merged change; the Orin's
 >   user unit passed its checks and a 24 h soak but for one descriptor reading, and the desktop's candidate
@@ -79,9 +81,17 @@ moves segment 2's slope between -2 and 76 KiB per round. The history held 52 ser
 throughout, with threads, handles, CPU and requests as in every hour: no cause of growth, and no climb.
 Noise, as 1.11.0's was judged; the raw files are in the laptop's `D:\platmon-soak-1.12.0\`.
 
+The release (2026-12-22, the owner's go-ahead on 2026-12-20 and for the tag and publishing on 2026-12-22):
+
+| check | result |
+| --- | --- |
+| CI on #277's head `3f0c3a5` and `main` at `0834268` (run 50765884061) | all passed |
+| the release: release run 50910742971 from the tag `v1.12.0` (`0834268`), 15 files; `SHA256SUMS` of the downloaded draft; the attestations of the package files, read from the GitHub API; the notes; the assets' digests just before publishing and after | all jobs passed at the first attempt; `sha256sum -c` OK; attestations present (the arm64 deb and the Windows zip checked); the CHANGELOG section; published 2026-12-21 22:28 UTC with the 15 digests unchanged |
+| the released servers against the soaked ones | aarch64 `ed0b54f24412a1c6`, the Orin's: the same bytes (the arm64 deb is the CI deb, `fbad7a51`); the zip's `platmon-server.exe` (`135785ba53fc55dd`) differs from the laptop's `120290e6ab25e86d`, a separate MSVC build of the same tree, as at 1.10.0 and 1.11.0 (not compared byte by byte this time) |
+| the APT repository (platmon.github.io run 50914735726, approved by the owner; commit `db9826c`), its `Packages` read for amd64, arm64 and armhf | `platmon` and `platmon-frontend` 1.12.0-1 for each architecture, with the SHA-256 of the released `.deb` files |
+
 Open:
 
-- CI on `main` after this release's PR.
 - RAPL on a real Intel or AMD host (zone names, the MMIO duplicate, the udev rule's effect) and a battery's
   draw on a real Linux laptop; the NPU under load on Windows.
 - Carried over from 1.11.0: the tray on desktops, the release packages on the Orin, armhf on a real device.

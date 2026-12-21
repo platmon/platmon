@@ -1,7 +1,7 @@
 # Remaining work
 
 > **TL;DR**
-> - What is still open, checked against the repository on 2026-12-20 (1.11.0 released, 1.12.0 being prepared); the evidence for
+> - What is still open, checked against the repository on 2026-12-20 (1.12.0 released); the evidence for
 >   each release is in [release readiness](../releases/readiness.md).
 > - 1.8.0 (owner, 2026-11-03 and 2026-11-12), released 2026-11-12: the experimental Windows zip together with
 >   `.rpm` release files and battery follow-ups; 1.8.1, the frontends' design on its server, released
@@ -67,8 +67,8 @@ checks on devices still open. Published 2026-11-25, in the APT repository.
 1.12.0 (owner, 2026-12-20) releases what `main` gained after 1.11.0: the energy issues #246 to #255 (power
 scopes, energy totals, `platmon measure`, RAPL, a battery's draw, the NVIDIA GPU's power, the per-process
 estimate), the NPU on Windows and the tray's icon; its gate is in
-[release readiness](../releases/readiness.md#1120-release-gate-2026-12-20). The tag waits for its checks on
-devices.
+[release readiness](../releases/readiness.md#1120-release-gate-2026-12-20). Its Orin and Windows checks and
+24 h soaks passed. Published 2026-12-22, in the APT repository.
 
 ## Windows build (2026-10-26)
 
