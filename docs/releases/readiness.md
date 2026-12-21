@@ -1,8 +1,11 @@
 # Release readiness
 
 > **TL;DR**
-> - Release gates and evidence per version, newest first (1.11.0 at the top).
+> - Release gates and evidence per version, newest first (1.12.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
+> - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
+>   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: being prepared
+>   (2026-12-20); CI passed, the Orin's checks passed and `platmon measure` read its `VDD_IN`; the Orin's and a Windows laptop's checks and 24 h soaks passed; the Windows reading before requests is noise (below).
 > - 1.11.0, the frontends in `platmon-frontend` without Python (the web page, the `platmon` command in Rust,
 >   the new tray `platmon-tray`): published 2026-11-25 and in the APT repository. CI passed on every merged change; the Orin's
 >   user unit passed its checks and a 24 h soak but for one descriptor reading, and the desktop's candidate
@@ -39,6 +42,49 @@
 >   After publishing, the Orin went from 1.6.0 to 1.7.0 with `apt install platmon` (2026-11-03).
 >   Not verified for 1.7.0: the root unit's soak and its sandbox, `hub_check.py`, armhf on a real device
 >   under systemd, `apt upgrade` to it on a real device.
+
+## 1.12.0 release gate (2026-12-20)
+
+Changes since 1.11.0 (CHANGELOG.md): what each power reading covers (#256, #258), energy totals (#260),
+`platmon measure` (#270), CPU energy from RAPL (#271), a discharging battery as a power reading (#272, #275,
+#276), the NVIDIA GPU's power (#257, #259), the NPU on Windows (#269), the experimental per-process power
+estimate (#273, #274), the tray's icon (#267) and a PC's model from its main board (#268); refactors and test
+fixes without a change in behavior (#261 to #266). The energy issues #246 to #255 are closed.
+
+The HTTP API's schema versions are unchanged from 1.11.0; `/api/stats` adds `power_scope`, `power_parent`,
+`energy`, `gpu.power`, `gpu.power_limit`, `gpu.energy`, RAPL and battery entries in `power` and `npu` on
+Windows, and the battery observation adds `power_changed_at`. `platmon.ini` adds
+`[processes] power_estimate` (default `no`). The `platmon` command adds `measure`. The packages are as in
+1.11.0 but the manual pages.
+
+Verified for this release so far:
+
+| check | result |
+| --- | --- |
+| CI on each merged PR (#256 to #276) | passed |
+| CI on #277's head `e2c803d` (run 50599041954) | all jobs passed, including `native`, the packages and the userspace containers |
+| the Orin (L4T R36.5.2), the CI packages of `e2c803d` (`SHA256SUMS` OK, the arm64 debs checked again on the Orin): the arm64 deb's server (`ed0b54f24412a1c6`) as a user unit (`install_user.sh`), beside the production service, 2026-12-20 | `deploy_check.py checks` 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, stop with the `nvidia-smi` probe, end); the production service untouched (active, `NRestarts=0`) |
+| the same, `platmon measure localhost:19797` from the arm64 `platmon-frontend` (1 s interval) | `-- sleep 30`: `VDD_IN` 140.1 J, 4.52 W, against 4.52 W averaged from `/api/stats` over the run (30 reads); `--idle 20 --` 30 s of six `yes`: `VDD_IN` 201.6 J, 6.50 W, 63.1 J above idle, against 6.42 W from `/api/stats` (28 reads, fewer at the window's ends); `VDD_CPU_GPU_CV` 59.9 J above idle, `VDD_SOC` 0.6 J |
+| the laptop `blake-01` (Core Ultra 7 155H, Windows 11 Home 26300), the CI packages of `184a410` (run 50600509981, `SHA256SUMS` OK): the zip's server (`120290e6ab25e86d`) as the candidate service, 2026-12-20 | `windows_check.py checks --previous` 1.11.0's released server (`81c1be5c49cd4853`): 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, upgrade, end); the platmon service (1.8.2) untouched |
+| the Orin, the same server, `soak --hours 24`, 2026-12-20 17:11 to 12-21 17:11 KST, judged by `report` | PASS: no restart (the planned one after hour 11 only), 107,970 Hub-like requests without an error, a lost record or a problem; settled PSS 10,832 to 11,432 KiB (growth 33 and 50 KiB per round against 64); 5 threads and 4 descriptors throughout; CPU 0.77 to 0.89 %; collection steps at most 1.015 s; the production service untouched (active, `NRestarts=0`); the candidate removed (`uninstall_user.sh`) |
+| the laptop, the same server, `soak --hours 24`, 2026-12-20 17:35 to 12-21 17:29 KST, judged by `report` | PASS: no restart (the planned one only) and no reboot, 108,030 Hub-like requests without an error, a lost record or a problem; settled private bytes 24,268 to 29,100 KiB (growth -246 and 46 KiB per round against 64); the reading before the tool's requests (`rollup_kib.Pss`) 23,636 to 25,256 and 23,784 to 25,544 KiB (8 and 31 KiB per round by `report`'s rule), below; 10 to 11 threads, 208 to 210 handles; CPU 0.92 to 1.41 %; collection steps at most 1.119 s; the platmon service (1.8.2) running |
+
+The re-check of 1.11.0's Windows failure (the owner, 2026-12-20), on the laptop `blake-01`, not the desktop of
+1.10.0 and 1.11.0: the reading before the tool's requests (`rollup_kib.Pss`), with `report`'s rule (each
+segment's first hour left out), grew 8 and 31 KiB per round, under 64. Read hour by hour from the raw jsonl,
+it sits at two levels, 23.6 to 24.0 MiB (13 hours) and 24.8 to 25.5 MiB (11 hours), and moves between them
+every hour or two (5 rises in segment 2's 10 steps); the low level rose about 100 KiB between the segments,
+and segment 2's top (25,544 KiB) is 288 KiB above segment 1's, within one level's scatter. Leaving one hour out
+moves segment 2's slope between -2 and 76 KiB per round. The history held 52 series and 12,870 points
+throughout, with threads, handles, CPU and requests as in every hour: no cause of growth, and no climb.
+Noise, as 1.11.0's was judged; the raw files are in the laptop's `D:\platmon-soak-1.12.0\`.
+
+Open:
+
+- CI on `main` after this release's PR.
+- RAPL on a real Intel or AMD host (zone names, the MMIO duplicate, the udev rule's effect) and a battery's
+  draw on a real Linux laptop; the NPU under load on Windows.
+- Carried over from 1.11.0: the tray on desktops, the release packages on the Orin, armhf on a real device.
 
 ## 1.11.0 release gate (2026-11-23)
 

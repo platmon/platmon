@@ -311,7 +311,7 @@ without warning colors.
 ### Power scope
 
 `power` names each reading and its watts; `power_scope` says what each reading covers, with the same keys
-(added after 1.11.0: `schema_version` stays 1 and `power` is unchanged):
+(added in 1.12.0: `schema_version` stays 1 and `power` is unchanged):
 
 ```json
 "power":        {"VDD_IN": 5.2, "VDD_CPU_GPU_CV": 1.4, "VDD_SOC": 1.6},
@@ -360,7 +360,7 @@ the battery observation's latest reading: see [battery.md](battery.md#battery-po
 
 ### Energy
 
-`energy` (from the service; added after 1.11.0, `schema_version` stays 1) carries, for each reading in
+`energy` (from the service; added in 1.12.0, `schema_version` stays 1) carries, for each reading in
 `power`, a running total in joules, with the same keys; the NVIDIA `gpu` entry carries its own as
 `gpu.energy`:
 

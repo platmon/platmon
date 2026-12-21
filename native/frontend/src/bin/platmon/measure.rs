@@ -123,7 +123,7 @@ fn snapshot(s: &Value, got: Instant) -> Result<Snapshot, String> {
     let ms = |k: &str| sample.get(k).and_then(|x| render::num(x).ok()).filter(|x| x.is_finite() && *x >= 0.0);
     let age = ms("cycle_age_ms").ok_or("its answer has no sample.cycle_age_ms")?;
     let Some(Value::Obj(energy)) = s.get("energy") else {
-        return Err("it reports no energy totals (a platmon release after 1.11.0 does)".into());
+        return Err("it reports no energy totals (platmon 1.12.0 and later do)".into());
     };
     let scope = |k: &str| s.get("power_scope").and_then(|p| p.get(k)).filter(|x| !x.is_null()).map(render::s);
     let mut totals: Vec<(String, Total, Option<String>)> = energy.iter().filter_map(|(k, v)| Some((k.clone(), total(v)?, scope(k)))).collect();

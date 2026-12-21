@@ -4,6 +4,57 @@ Versions use MAJOR.MINOR.PATCH. The application version is defined once in
 `VERSION`; Debian packaging revisions use a separate `-N` suffix.
 API schema versions are independent of release versions.
 
+## 1.12.0 — 2026-12-20
+
+Energy: what each power reading covers, a running energy total beside it, CPU energy from RAPL on x86 Linux,
+a discharging battery as a power reading, the NVIDIA GPU's power, and `platmon measure -- COMMAND` to report
+the energy of a command's run. Also the NPU on Windows and an experimental per-process power estimate (off by
+default). The HTTP API's schema versions are unchanged from 1.11.0 (every change below is an added key or
+value); `platmon.ini` gains one key, `[processes] power_estimate`, default `no`.
+
+- **What each power reading covers** (#258): `/api/stats` adds `power_scope` (the keys of `power`, each
+  `input`, `package`, `component` or `null`) and `power_parent` (a component's input or package). Known
+  today: the Jetson Orin Nano / NX and Xavier NX INA3221 rails, RAPL zones and a battery; every other reading
+  is `null`, never guessed. Add only `input` readings for a board's total. The web page and the `platmon`
+  command show "Total input" where a board has input readings, no total beside a Jetson's input rail (the
+  "Sum of rails" counted it twice, #256), and the plain sum as before where no scope is known.
+- **Energy totals** (#260): `/api/stats` adds `energy` (the keys of `power`) and `gpu.energy`, each
+  `{"joules", "method", "since", "covered_s", "gaps"}`: the energy used between two answers is the
+  difference of their `joules`. `integrated` totals are trapezoids between reads; a failed collection, a
+  missing reading or reads too far apart is a gap, never bridged; a restart or another sensor starts again.
+  Not kept in `/api/history`; `/api/samples` records are about 100 bytes larger per power reading.
+- **`platmon measure [host] [--idle SECONDS] -- COMMAND [ARGS...]`** (#270): runs the command and prints, on
+  stderr, each reading's joules, window and average watts over its run from the service's totals, and the
+  sum of the `input` readings where there are several. A run shorter than two collections, a restart or a gap
+  prints "no measurement"; a service with no power reading or from 1.11.0 or earlier is refused before the
+  command runs. Exits with the command's code. `measure` as the first argument is the subcommand: a host
+  named `measure` is `measure:9797`.
+- **CPU energy from RAPL** (#271): on Intel and AMD x86 Linux hosts each powercap zone is a power reading
+  (`RAPL package-0`, `package`; its `core` and `uncore`, `component`; `dram`, `null`; `psys`, `input`),
+  and its energy total is the hardware counter's difference (`method` `counter`). `energy_uj` is
+  root-only on current kernels: until access is granted, the zones are left out with `permission_denied`.
+  [Deployment](docs/guides/deployment.md#cpu-energy-rapl) describes a dedicated group and its risk
+  (PLATYPUS, CVE-2020-8694/8695).
+- **A discharging battery is a power reading** (#272, #276): `power["battery BAT0"]`, `input` (or `null`
+  beside another input), copied from the battery observation's latest reading, with a total integrated
+  between the battery group's own reads; its `sensor_meta` record is `held` (`read: null`). While it charges
+  or is full, the reading and its total are left out. The battery observation adds `power_changed_at`.
+- **The NVIDIA GPU's power** (#257, #259): the NVIDIA `gpu` entry adds `power` and `power_limit` in watts from
+  the `nvidia-smi` query platmon already runs, with their `sensor_meta` records; `null` where the driver does
+  not report them (the Jetson's `nvidia-smi`).
+- **The NPU on Windows** (#269): the first compute-only adapter (how Windows lists an NPU) is `npu`, with
+  Task Manager's usage, its clocks and the driver's description (`provider` `pdh_gpu_engine`); `null`,
+  `not_detected`, without one.
+- **Per-process power estimate, experimental** (#273, #276): `[processes] power_estimate = yes` adds
+  `power_estimate` to the processes observation: the device's power above the lowest of the last 10
+  minutes, split by each listed process's CPU share: a ranking of who drives the power, not watts to bill.
+  On a Jetson Orin Nano its total was within about 1 % of `VDD_IN` and CPU-bound work was attributed well;
+  GPU work is not, and no x86 host was checked ([processes.md](docs/reference/processes.md)).
+- **The tray shows platmon's icon** (#267), drawn in the state's color, and its tooltip starts with
+  `platmon` (and the device's name for another device).
+- **A PC's model** (#268): a firmware default such as "System Product Name" or "To be filled by O.E.M." is
+  no name, and the model falls back to the main board's name (Linux and Windows).
+
 ## 1.11.0 — 2026-11-23
 
 The frontends in one package with no Python: `platmon-cli` is renamed `platmon-frontend` and holds the web

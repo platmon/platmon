@@ -1,7 +1,7 @@
 # Remaining work
 
 > **TL;DR**
-> - What is still open, checked against the repository on 2026-11-26 (1.11.0 released); the evidence for
+> - What is still open, checked against the repository on 2026-12-20 (1.11.0 released, 1.12.0 being prepared); the evidence for
 >   each release is in [release readiness](../releases/readiness.md).
 > - 1.8.0 (owner, 2026-11-03 and 2026-11-12), released 2026-11-12: the experimental Windows zip together with
 >   `.rpm` release files and battery follow-ups; 1.8.1, the frontends' design on its server, released
@@ -63,6 +63,12 @@ skipped until one is ready. Published 2026-11-22, in the APT repository.
 [the frontend package, the CLI in Rust and the tray](#decided-the-frontend-package-the-cli-in-rust-and-the-tray-2026-11-22);
 its gate is in [release readiness](../releases/readiness.md#1110-release-gate-2026-11-23), with the tray's
 checks on devices still open. Published 2026-11-25, in the APT repository.
+
+1.12.0 (owner, 2026-12-20) releases what `main` gained after 1.11.0: the energy issues #246 to #255 (power
+scopes, energy totals, `platmon measure`, RAPL, a battery's draw, the NVIDIA GPU's power, the per-process
+estimate), the NPU on Windows and the tray's icon; its gate is in
+[release readiness](../releases/readiness.md#1120-release-gate-2026-12-20). The tag waits for its checks on
+devices.
 
 ## Windows build (2026-10-26)
 
