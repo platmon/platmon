@@ -4,6 +4,12 @@ Versions use MAJOR.MINOR.PATCH. The application version is defined once in
 `VERSION`; Debian packaging revisions use a separate `-N` suffix.
 API schema versions are independent of release versions.
 
+## Unreleased
+
+- **Security: control characters in reported names** no longer reach the terminal. The `platmon` command (live
+  view, `--once`, `measure`) and `/text` show each one as `?`, so a server the command reads, or a name on
+  the device, cannot send the terminal an escape sequence. `/api/` answers are unchanged.
+
 ## 1.12.0 — 2026-12-20
 
 Energy: what each power reading covers, a running energy total beside it, CPU energy from RAPL on x86 Linux,

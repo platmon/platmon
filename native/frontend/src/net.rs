@@ -2,7 +2,7 @@
 //! answer read to the end (the server answers HTTP/1.0 and closes). No proxy. Failures are worded as
 //! Python words them, since explain() quotes them: "[Errno 111] Connection refused", "timed out",
 //! "[Errno -2] Name or service not known", "[WinError 10061] ...".
-use crate::json::{parse, Value};
+use crate::json::{parse, printable, Value};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -169,7 +169,7 @@ fn answer(data: Vec<u8>) -> Result<Vec<u8>, Error> {
     }
     let end = data.windows(4).position(|w| w == b"\r\n\r\n").map_or(data.len(), |e| e + 4);
     let head = String::from_utf8_lossy(&data[..end]);
-    let line = head.lines().next().unwrap_or("").trim_end();
+    let line = &*printable(head.lines().next().unwrap_or("").trim_end()); // quoted on the terminal by explain()
     let mut parts = line.splitn(3, ' ');
     let (version, code) = (parts.next().unwrap_or(""), parts.next().and_then(|c| c.parse::<u16>().ok()));
     let Some(code) = code.filter(|c| version.starts_with("HTTP/") && (100..1000).contains(c)) else {
@@ -181,11 +181,12 @@ fn answer(data: Vec<u8>) -> Result<Vec<u8>, Error> {
     Ok(data[end..].to_vec())
 }
 
-/// get() and the body as JSON (json.load: a ValueError when it is not).
+/// get() and the body as JSON (json.load: a ValueError when it is not), its text without control characters:
+/// the screens print the names in it, and whoever answers may have put an escape sequence in one.
 pub fn get_json(netloc: &str, path: &str) -> Result<Value, Error> {
     let body = get(netloc, path)?;
     let text = std::str::from_utf8(&body).map_err(|e| Error::Failed(e.to_string()))?;
-    parse(text).map_err(Error::Failed)
+    parse(text).map(Value::into_printable).map_err(Error::Failed)
 }
 
 /// explain(): why the service could not be read, and what to do about it; on Windows the service control
@@ -241,5 +242,20 @@ mod tests {
         assert_eq!(answer(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec()).ok().unwrap(), b"{}");
         assert!(matches!(answer(b"HTTP/1.0 503 Service Unavailable\r\n\r\nx".to_vec()), Err(Error::Http(503, r)) if r == "Service Unavailable"));
         assert!(matches!(answer(vec![]), Err(Error::Failed(_))));
+        assert!(matches!(answer(b"HTTP/1.0 404 \x1b[2Jx\r\n\r\n".to_vec()), Err(Error::Http(404, r)) if r == "?[2Jx"));
+        assert!(matches!(answer(b"\x1b]0;t\x07\r\n\r\n".to_vec()), Err(Error::Fatal(m)) if m == "http.client.BadStatusLine: ?]0;t?"));
+    }
+
+    #[test]
+    fn json_answers_carry_no_control_characters() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.read(&mut [0u8; 1024]);
+            let _ = s.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 28\r\n\r\n{\"model\": \"X\\u001b[2J\\u0007\"}");
+        });
+        let v = get_json(&addr, "/api/stats").ok().unwrap();
+        assert_eq!(v.to_string(false), r#"{"model":"X?[2J?"}"#);
     }
 }

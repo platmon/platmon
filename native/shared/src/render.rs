@@ -372,7 +372,7 @@ pub fn collection_note(st: &Value) -> String {
     if bad.is_empty() { String::new() } else { format!("Collection: {}", bad.join(", ")) }
 }
 
-/// The /text screen.
+/// The /text screen. Plain text: a control character in a name the device reports shows as '?'.
 pub fn render(st: &Value, obs: Option<&Value>) -> R<String> {
     let up = num(key(st, "uptime")?)?.trunc() as i64;
     let system = system_line(st.get("system"));
@@ -445,7 +445,7 @@ pub fn render(st: &Value, obs: Option<&Value>) -> R<String> {
         lines.push(String::new());
     }
     lines.extend(extra);
-    Ok(lines.join("\n"))
+    Ok(lines.iter().map(|l| crate::json::printable(l)).collect::<Vec<_>>().join("\n"))
 }
 
 /// What tests/frontends/test_cli.py checked of frontends/cli.py's render() and its sections, kept when cli.py
@@ -513,6 +513,14 @@ mod tests {
         for absent in ["mode", "MHz", "GPU", "SWAP", "TEMP", "POWER", "FAN"] {
             assert!(!out.contains(absent), "{absent}");
         }
+    }
+
+    #[test]
+    fn a_name_cannot_send_the_terminal_a_control_character() {
+        let evil = r#""x\u001b]52;c;eA==\u0007\ny""#;
+        let out = text(&full(&[("model", evil), ("temperature", r#"{"t\u001b[2J": 1.0}"#), ("system", &format!(r#"{{"os": "L", "hostname": {}}}"#, evil))]));
+        assert!(out.starts_with("x?]52;c;eA==??y\n") && out.contains("host x?]52;c;eA==??y") && out.contains("t?[2J 1.0 °C"), "{}", out);
+        assert!(!out.contains(|c: char| c.is_control() && c != '\n'));
     }
 
     #[test]
