@@ -57,6 +57,16 @@ impl Value {
         self.get(key).is_some()
     }
 
+    /// Every string and key in it as printable() makes them.
+    pub fn into_printable(self) -> Value {
+        match self {
+            Value::Str(s) => Value::Str(printable(&s)),
+            Value::Arr(items) => Value::Arr(items.into_iter().map(Value::into_printable).collect()),
+            Value::Obj(items) => Value::Obj(items.into_iter().map(|(k, v)| (printable(&k), v.into_printable())).collect()),
+            other => other,
+        }
+    }
+
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null)
     }
@@ -221,6 +231,12 @@ fn write_str(out: &mut String, s: &str, ascii: bool) {
         }
     }
     out.push('"');
+}
+
+/// text with each control character (C0, DEL, C1) as '?': what a terminal may be sent of a name a device or
+/// another server reports, where an escape sequence would act on the terminal.
+pub fn printable(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { '?' } else { c }).collect()
 }
 
 /// Python's round(x, digits): correctly rounded from the double's exact value, ties to even.
@@ -403,6 +419,12 @@ mod tests {
         assert_eq!(f(1e-5), "1e-05");
         assert_eq!(f(1e16), "1e+16");
         assert_eq!(f(1234567.25), "1234567.25");
+    }
+
+    #[test]
+    fn printable_leaves_no_control_character() {
+        let v = parse(r#"{"m\u001b[2J": ["a\u001b]52;c;eA==\u0007", {"n": "\u009b1m\u007f\r\n\t"}], "ok": "Zürich 45 °C", "i": 1}"#).unwrap();
+        assert_eq!(v.into_printable().to_string(false), r#"{"m?[2J":["a?]52;c;eA==?",{"n":"?1m????"}],"ok":"Zürich 45 °C","i":1}"#);
     }
 
     #[test]
