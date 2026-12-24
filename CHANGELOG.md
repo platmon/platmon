@@ -31,6 +31,15 @@ API schema versions are independent of release versions.
 - **Web page: Needs attention no longer misses warnings on Overview.** A full second disk, a low battery or a
   weak Wi-Fi signal appeared only after opening its view; the page now asks for `/api/observations` on every
   view, at most every 10 s, as the terminal client does.
+- **A slow `nvidia-smi` no longer slows every reading, or hides the GPU.** It ran inside each collection with a
+  0.5 s limit: one that took longer delayed all readings by that much and never gave a GPU value. It now runs on
+  its own thread, with a 2 s limit; a collection waits at most 0.1 s and otherwise uses the last answer.
+- **GPU memory, and every GPU.** `gpu` has `memory_used` and `memory_total` (bytes) for NVIDIA, AMD and Windows
+  GPUs, and a device with several GPUs lists them all in the new `gpus`. On Linux, NVIDIA GPUs also give their
+  name and, in `temperature`, their temperature. A second GPU that powers itself down when idle is not read, so
+  that platmon does not keep it awake.
+- The NVIDIA GPU's `power` and `power_limit` have the `sensor_meta` records 1.12.0 described. Without them, every
+  snapshot of such a device counted its data age from the start of the collection.
 
 ## 1.12.0 — 2026-12-20
 

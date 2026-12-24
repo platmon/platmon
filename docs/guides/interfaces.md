@@ -257,8 +257,10 @@ network, disk I/O, storage, pressure and compatible sensors.
 GPU data comes from a board-specific source when supported, otherwise from
 a compatible DRM class reader (including Intel `i915` or `amdgpu`).
 NPU data can come from the Intel `intel_vpu` accel class. On NVIDIA
-systems without a supported DRM reader, including WSL2, the optional
-driver `nvidia-smi` command may provide GPU readings. The collector also
+systems, including WSL2, the optional driver `nvidia-smi` command may
+provide GPU readings, with memory, power and temperature. Several GPUs
+are all listed in `gpus` of `/api/stats`, except one that powers itself
+down when idle ([api.md](../reference/api.md#gpu)). The collector also
 reports OS release, kernel, architecture and hostname, and L4T on Jetson.
 
 Metric-specific constraints are in the

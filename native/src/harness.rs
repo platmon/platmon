@@ -182,6 +182,7 @@ pub fn collect_command(args: &[String]) {
         #[cfg(target_os = "linux")]
         Some("script") => {
             use std::io::BufRead;
+            c.wait_for(std::time::Duration::from_millis(500));
             for line in std::io::stdin().lock().lines() {
                 let line = line.unwrap_or_default();
                 let mut it = line.split_whitespace().map(|x| x.parse::<i64>());

@@ -1,4 +1,4 @@
-//! The GPU (DRM class, then nvidia-smi: nvidia.rs) and the NPU (accel class).
+//! The GPUs (DRM class, and nvidia-smi: nvidia.rs) and the NPU (accel class).
 use crate::json::{round_to, Value};
 use crate::metadata::{clock, source, Group, Slot};
 use super::sysfs::{self, driver_of, entries};
@@ -12,6 +12,43 @@ fn src(trace: bool, provider: &str, unit: &str, path: &str) -> Option<Value> {
     let rel = sysfs::canonical(path, "/sys");
     let basis = if rel.is_some() { "resolved_path" } else { "unresolved" };
     Some(source(provider, unit, basis, vec![("path", rel.into())]))
+}
+
+/// GPU memory in bytes, `memory_used` and `memory_total`, from amdgpu's mem_info_vram_*.
+fn vram(g: &mut Group, dir: &str, entry: &mut Value) {
+    for (key, attr) in [("memory_used", "mem_info_vram_used"), ("memory_total", "mem_info_vram_total")] {
+        let path = format!("{}/device/{}", dir, attr);
+        let bytes = g.read_int(&path, attr, Some(dir)).filter(|b| *b >= 0);
+        let span = g.span;
+        g.sensor(Slot::Key(key.into()), src(g.trace, "drm", "byte", &path), bytes.and(span));
+        entry.set(key, bytes.map(|b| g.got(b)).into());
+    }
+}
+
+/// Whether reading a card beside the first could keep it from sleeping: its runtime power management is on.
+/// NVIDIA's also has to be enabled in the driver (/proc/driver/nvidia, "Runtime D3 status").
+fn may_sleep(dir: &str, driver: &str) -> bool {
+    let read = |path: &str| sysfs::read(path).ok().flatten();
+    if read(&format!("{}/device/power/control", dir)).as_deref() == Some("on") {
+        return false;
+    }
+    if driver != "nvidia" {
+        return true;
+    }
+    let status = sysfs::canonical(&format!("{}/device", dir), "/sys").and_then(|p| p.rsplit('/').next().map(String::from))
+        .and_then(|address| read(&format!("/proc/driver/nvidia/gpus/{}/power", address)));
+    let status = status.as_deref().and_then(|s| s.lines().find_map(|l| l.trim().strip_prefix("Runtime D3 status:"))).map(str::trim);
+    !status.is_some_and(|s| s.starts_with("Disabled") || s.starts_with("Not supported"))
+}
+
+/// What the GPUs of one collection gave.
+pub struct Gpus {
+    /// `gpu`
+    pub first: Option<Value>,
+    /// `gpus`: every GPU with a reader, the first one first; empty unless there are several
+    pub all: Vec<Value>,
+    /// the NVIDIA GPUs' `temperature` readings
+    pub temperatures: Vec<(String, Value)>,
 }
 
 fn mhz_clock(g: &mut Group, provider: &str, dir: &str, attr: &str, key: &str) -> Option<i64> {
@@ -37,13 +74,17 @@ pub struct Accel {
     kind: &'static str, // "gpu" or "npu"
     max_gap: i64,
     last: Vec<(String, i64, i64)>, // path -> (elapsed ns, counter)
-    nvidia_smi: Option<String>, // gpu: found once, as Gpu() does
+    nvidia: Option<super::nvidia::Query>, // gpu: nvidia-smi, found once, as Gpu() does
 }
 
 impl Accel {
     /// max_gap: nanoseconds, round(seconds * 1e9)
-    pub fn gpu(max_gap: i64) -> Accel { Accel { kind: "gpu", max_gap, last: Vec::new(), nvidia_smi: super::nvidia::find() } }
-    pub fn npu(max_gap: i64) -> Accel { Accel { kind: "npu", max_gap, last: Vec::new(), nvidia_smi: None } }
+    pub fn gpu(max_gap: i64) -> Accel {
+        let nvidia = super::nvidia::find().and_then(|path| super::nvidia::Query::new(path, max_gap));
+        Accel { kind: "gpu", max_gap, last: Vec::new(), nvidia }
+    }
+
+    pub fn npu(max_gap: i64) -> Accel { Accel { kind: "npu", max_gap, last: Vec::new(), nvidia: None } }
 
     fn share(&mut self, path: &str, counter: i64, ns_per_unit: i64, busy: bool) -> Option<f64> {
         let now = clock();
@@ -60,62 +101,117 @@ impl Accel {
         }
     }
 
+    /// Waits longer for each nvidia-smi run (nvidia.rs, Query::wait_for).
+    pub fn wait_for(&mut self, wait: std::time::Duration) {
+        if let Some(q) = &mut self.nvidia {
+            q.wait_for(wait);
+        }
+    }
+
+    /// The first device with a reader, else the first device by name only.
     pub fn sample(&mut self, g: &mut Group) -> Option<Value> {
+        self.sample_all(g, &mut Group::new("temperature", false)).first
+    }
+
+    pub fn sample_all(&mut self, g: &mut Group, temperature: &mut Group) -> Gpus {
         let (class, prefix, readers): (&str, &str, &[&str]) = if self.kind == "gpu" {
             ("/sys/class/drm", "card", &["i915", "amdgpu"])
         } else {
             ("/sys/class/accel", "accel", &["intel_vpu"])
         };
         let names: Vec<String> = entries(class, &mut [g], false).into_iter().filter(|n| numbered_name(n, prefix)).collect();
-        if names.is_empty() {
-            if let Some(path) = &self.nvidia_smi {
-                return super::nvidia::sample(path, g);
+        let drivers: Vec<(String, Option<String>)> = names.iter().map(|n| {
+            let dir = format!("{}/{}", class, n);
+            let driver = driver_of(&dir, g);
+            (dir, driver)
+        }).collect();
+        let first = drivers.iter().position(|(_, d)| d.as_deref().map_or(false, |d| readers.contains(&d)));
+        let mut out = Gpus { first: None, all: Vec::new(), temperatures: Vec::new() };
+        let mut others: Vec<(Value, Group)> = Vec::new();
+        if let Some(i) = first {
+            out.first = self.card(&drivers[i].0, &drivers[i].1, g);
+            if self.kind == "gpu" { // the others, unless reading them could keep them awake
+                for (dir, driver) in &drivers[i + 1..] {
+                    if driver.as_deref().is_some_and(|d| readers.contains(&d) && !may_sleep(dir, d)) {
+                        let mut own = Group::new(&g.name, false);
+                        others.extend(self.card(dir, driver, &mut own).map(|v| (v, own)));
+                    }
+                }
             }
-            g.note(self.kind, "not_detected", None);
-            return None;
         }
-        let drivers: Vec<(String, Option<String>)> = names.iter().map(|n| (n.clone(), driver_of(&format!("{}/{}", class, n), g))).collect();
-        let (name, driver) = drivers.iter().find(|(_, d)| d.as_deref().map_or(false, |d| readers.contains(&d)))
-            .unwrap_or(&drivers[0]).clone();
-        let dir = format!("{}/{}", class, name);
+        let mut nvidia = drivers.iter().filter(|(_, d)| d.as_deref() == Some("nvidia")).peekable();
+        if first.is_none() || (nvidia.peek().is_some() && nvidia.all(|(dir, _)| !may_sleep(dir, "nvidia"))) {
+            if let Some(q) = &mut self.nvidia {
+                for card in q.sample(g, temperature) {
+                    out.temperatures.extend(card.temperature);
+                    if out.first.is_none() {
+                        g.merge(&card.gpu);
+                        g.values += card.gpu.values;
+                        g.sensors.extend(card.gpu.sensors);
+                        out.first = Some(card.entry);
+                    } else {
+                        others.push((card.entry, card.gpu));
+                    }
+                }
+            }
+        }
+        if out.first.is_none() {
+            match drivers.first() {
+                None => g.note(self.kind, "not_detected", None),
+                Some((dir, driver)) => { // a device without a reader here: named, no numbers
+                    let name = dir.rsplit('/').next().unwrap_or(dir);
+                    g.note(driver.as_deref().unwrap_or(name), "not_exposed", None);
+                    out.first = Some(entry(None, None, None, driver.clone(), None));
+                }
+            }
+        }
+        if let (Some(v), false) = (&out.first, others.is_empty()) {
+            out.all.push(v.clone());
+            for (v, own) in others {
+                g.merge(&own);
+                g.values += own.values;
+                out.all.push(v);
+            }
+        }
+        out
+    }
+
+    /// One device's entry, None for a driver without a reader here.
+    fn card(&mut self, dir: &str, driver: &Option<String>, g: &mut Group) -> Option<Value> {
+        let driver = driver.clone();
         match driver.as_deref() {
             Some("i915") => {
                 let path = format!("{}/gt/gt0/rc6_residency_ms", dir);
-                let idle = g.read_int(&path, "rc6_residency", Some(&dir));
+                let idle = g.read_int(&path, "rc6_residency", Some(dir));
                 let span = g.span;
-                let usage = idle.and_then(|i| self.share(&dir, i, 1_000_000, false));
+                let usage = idle.and_then(|i| self.share(dir, i, 1_000_000, false));
                 g.sensor(Slot::Key("usage".into()), src(g.trace, "drm", "percent", &path), span);
                 let usage = usage.map(|u| g.got(u));
-                let f = mhz_clock(g, "drm", &dir, "gt_act_freq_mhz", "freq");
-                let m = mhz_clock(g, "drm", &dir, "gt_max_freq_mhz", "max_freq");
+                let f = mhz_clock(g, "drm", dir, "gt_act_freq_mhz", "freq");
+                let m = mhz_clock(g, "drm", dir, "gt_max_freq_mhz", "max_freq");
                 Some(entry(usage, f, m, driver, Some("rc6_residency")))
             }
             Some("amdgpu") => {
                 let path = format!("{}/device/gpu_busy_percent", dir);
-                let busy = g.read_int(&path, "gpu_busy_percent", Some(&dir));
+                let busy = g.read_int(&path, "gpu_busy_percent", Some(dir));
                 let span = g.span;
                 g.sensor(Slot::Key("usage".into()), src(g.trace, "drm", "percent", &path), span);
-                Some(entry(busy.map(|b| g.got(b as f64)), None, None, driver, Some("gpu_busy_percent")))
+                let mut v = entry(busy.map(|b| g.got(b as f64)), None, None, driver, Some("gpu_busy_percent"));
+                vram(g, dir, &mut v);
+                Some(v)
             }
             Some("intel_vpu") => {
                 let path = format!("{}/device/npu_busy_time_us", dir);
-                let busy = g.read_int(&path, "npu_busy_time", Some(&dir));
+                let busy = g.read_int(&path, "npu_busy_time", Some(dir));
                 let span = g.span;
-                let usage = busy.and_then(|b| self.share(&dir, b, 1_000, true));
+                let usage = busy.and_then(|b| self.share(dir, b, 1_000, true));
                 g.sensor(Slot::Key("usage".into()), src(g.trace, "accel", "percent", &path), span);
                 let usage = usage.map(|u| g.got(u));
-                let f = mhz_clock(g, "accel", &dir, "device/npu_current_frequency_mhz", "freq");
-                let m = mhz_clock(g, "accel", &dir, "device/npu_max_frequency_mhz", "max_freq");
+                let f = mhz_clock(g, "accel", dir, "device/npu_current_frequency_mhz", "freq");
+                let m = mhz_clock(g, "accel", dir, "device/npu_max_frequency_mhz", "max_freq");
                 Some(entry(usage, f, m, driver, Some("npu_busy_time")))
             }
-            _ => {
-                if let Some(v) = self.nvidia_smi.as_ref().and_then(|path| super::nvidia::sample(path, g)) {
-                    return Some(v);
-                }
-                let target = driver.clone().unwrap_or_else(|| name.clone());
-                g.note(&target, "not_exposed", None);
-                Some(entry(None, None, None, driver, None))
-            }
+            _ => None,
         }
     }
 }
@@ -273,7 +369,7 @@ mod gpu_tests {
     }
 
     fn gpu() -> Accel {
-        Accel { kind: "gpu", max_gap: 5 * S, last: Vec::new(), nvidia_smi: None } // no nvidia-smi: DRM alone
+        Accel { kind: "gpu", max_gap: 5 * S, last: Vec::new(), nvidia: None } // no nvidia-smi: DRM alone
     }
 
     fn sample(g: &mut Accel, root: &Root, t: i64) -> (Option<Value>, Group) {
@@ -326,9 +422,10 @@ mod gpu_tests {
     #[test]
     fn amdgpu_publishes_the_share_itself() {
         let root = Root::new(T0);
-        drm(&root, "card0", Some("amdgpu"), &[("device/gpu_busy_percent", "37")]);
+        drm(&root, "card0", Some("amdgpu"), &[("device/gpu_busy_percent", "37"),
+            ("device/mem_info_vram_used", "1073741824"), ("device/mem_info_vram_total", "17163091968")]);
         let (v, group) = sample(&mut gpu(), &root, T0);
-        assert_eq!(v.unwrap().to_string(false), r#"{"usage":37.0,"freq":null,"max_freq":null,"driver":"amdgpu","provider":"gpu_busy_percent"}"#);
+        assert_eq!(v.unwrap().to_string(false), r#"{"usage":37.0,"freq":null,"max_freq":null,"driver":"amdgpu","provider":"gpu_busy_percent","memory_used":1073741824,"memory_total":17163091968}"#);
         assert_eq!(group.status().get("state").unwrap().to_string(false), r#""ok""#);
     }
 
@@ -362,6 +459,42 @@ mod gpu_tests {
         drm(&root, "card1-DP-1", Some("i915"), &[]);
         let v = sample(&mut gpu(), &root, T0).0.unwrap();
         assert_eq!((v.get("driver").unwrap().to_string(false), v.get("freq").unwrap().to_string(false)), (r#""i915""#.into(), "700000000".into()));
+    }
+
+    #[test]
+    fn a_second_card_is_read_only_where_that_cannot_keep_it_awake() {
+        let root = Root::new(T0);
+        intel(&root, 1000);
+        drm(&root, "card1", Some("amdgpu"), &[("device/gpu_busy_percent", "37"), ("device/power/control", "auto"),
+            ("device/mem_info_vram_used", "1"), ("device/mem_info_vram_total", "2")]);
+        drm(&root, "card2", Some("ast"), &[("device/power/control", "on")]); // a server's display chip: no reader
+        root.at(T0);
+        let mut group = Group::new("gpu", true);
+        let one = gpu().sample_all(&mut group, &mut Group::new("temperature", true));
+        assert!(one.all.is_empty() && group.values == 2);
+        root.put("/sys/class/drm/card1/device/power/control", "on\n");
+        let mut group = Group::new("gpu", true);
+        let two = gpu().sample_all(&mut group, &mut Group::new("temperature", true));
+        assert_eq!(two.all.iter().map(|v| v.get("driver").unwrap().to_string(false)).collect::<Vec<_>>(), [r#""i915""#, r#""amdgpu""#]);
+        assert_eq!(two.first.as_ref(), two.all.first());
+        assert_eq!((group.values, group.sensors.len()), (5, 3)); // the records are the first card's alone
+    }
+
+    #[test]
+    fn nvidia_beside_another_card_needs_runtime_sleep_off() {
+        let root = Root::new(T0);
+        root.put("/sys/devices/pci0000:00/0000:01:00.0/power/control", "auto\n");
+        root.mkdir("/sys/class/drm/card1");
+        root.link("/sys/class/drm/card1/device", "../../../devices/pci0000:00/0000:01:00.0");
+        let power = "/proc/driver/nvidia/gpus/0000:01:00.0/power";
+        assert!(may_sleep("/sys/class/drm/card1", "nvidia")); // not known: left alone
+        for (status, sleeps) in [("Enabled (fine-grained)", true), ("Disabled by default", false), ("Not supported", false), ("?", true)] {
+            root.put(power, format!("Runtime D3 status:          {}\nVideo Memory:               Active\n", status));
+            assert_eq!(may_sleep("/sys/class/drm/card1", "nvidia"), sleeps, "{}", status);
+        }
+        root.put("/sys/devices/pci0000:00/0000:01:00.0/power/control", "on\n");
+        root.remove(power);
+        assert!(!may_sleep("/sys/class/drm/card1", "nvidia"));
     }
 
     #[test]

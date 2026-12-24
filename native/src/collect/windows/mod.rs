@@ -268,7 +268,7 @@ impl Collector {
         let ids: Vec<i64> = usage.iter().map(|(n, _)| *n).collect();
         let freqs = self.clocks.sample(&ids, &mut groups[0]);
         let engines = self.gpu.read();
-        let gpu = self.gpu.sample(&mut groups[1], &engines);
+        let (gpu, gpus) = self.gpu.sample(&mut groups[1], &engines);
         let npu = self.gpu.npu(&mut groups[2], &engines);
         let temps = temperature::read(&mut groups[3]);
         for g in groups.iter_mut().filter(|g| !READ.contains(&g.name.as_str())) {
@@ -301,6 +301,9 @@ impl Collector {
         }).collect()));
         s.set("cpu_sampling", sampling);
         s.set("gpu", gpu.into());
+        if !gpus.is_empty() {
+            s.set("gpus", Value::Arr(gpus));
+        }
         let mut mv = Value::obj();
         mv.set("total", total.into());
         mv.set("used", used.into());
@@ -413,9 +416,15 @@ mod tests {
             Some(Value::Null) => assert_eq!(collectors.get("gpu").and_then(|g| g.get("reason")), Some(&Value::Str("not_detected".into()))),
             Some(gpu) => {
                 assert_eq!(gpu.get("provider"), Some(&Value::Str("pdh_gpu_engine".into())));
-                for k in ["usage", "freq", "max_freq"] {
+                for k in ["usage", "freq", "max_freq", "memory_used", "memory_total"] {
                     let record = sensor(&format!("/gpu/{}", k)).unwrap_or_else(|| panic!("no record for gpu {}", k));
                     assert_eq!(gpu.get(k).map_or(true, Value::is_null), record.get("span") == Some(&Value::Null), "{} {:?}", k, gpu);
+                }
+                if let (Some(Value::Int(used)), Some(Value::Int(total))) = (gpu.get("memory_used"), gpu.get("memory_total")) {
+                    assert!(*used >= 0 && *total > 0, "{:?}", gpu);
+                }
+                if let Some(Value::Arr(all)) = s.get("gpus") { // several GPUs only, the first one first
+                    assert!(all.len() > 1 && all[0] == *gpu, "{:?}", all);
                 }
             }
             None => panic!("no gpu"),

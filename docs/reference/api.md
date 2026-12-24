@@ -156,16 +156,17 @@ instead of being served as new data.
 ```
 
 Covered: every value in `temperature` and `power`, `rpm` and `percent` of every fan, `freq` of every CPU
-(CPU usage has `cpu_sampling`), the GPU's and NPU's `usage`, `freq` and `max_freq`, and the NVIDIA GPU's
-`power` and `power_limit`. A pointer names a position in this snapshot only: labels and the order of `fans` and `cpu` can change (the index in `/cpu/1/freq` is the
+(CPU usage has `cpu_sampling`), the GPU's and NPU's `usage`, `freq` and `max_freq`, and the GPU's
+`power`, `power_limit`, `memory_used` and `memory_total`. A pointer names a position in this snapshot only: labels and the order of `fans` and `cpu` can change (the index in `/cpu/1/freq` is the
 row, not the CPU id). A value left out has no pointer; a `null` value can have one, with `read: null`.
 
 - `read`: when platmon read the value, as offsets from the collection's start (`sample.started_at`): from
   the start of the first read it took to the end of the last. A power rail computed from voltage × current
   spans both reads (they are not one instant). Label and name reads are not part of it. `null` for a
   value that was not read, or whose record does not fit the collection, and for a battery's power, read by
-  the battery group ([battery.md](battery.md#battery-power)), which does not count in `data_age_ms`.
-- `unit`: `celsius`, `watt`, `rpm`, `percent` or `hertz`; the value's unit as reported (`freq` in Hz).
+  the battery group ([battery.md](battery.md#battery-power)), or an NVIDIA value of an earlier, slow query
+  ([GPU](#gpu)): neither counts in `data_age_ms`.
+- `unit`: `celsius`, `watt`, `rpm`, `percent`, `hertz` or `byte`; the value's unit as reported (`freq` in Hz).
 - `id`: `src1:` and the SHA-256 of a canonical JSON descriptor (sorted keys, no spaces: version,
   provider, unit, basis, where): the source, not the label, value, position, host or reading time. Two
   values with the same id came from the same source; renaming a label does not change it. It is not a
@@ -259,19 +260,29 @@ sets neither.
 
 - The board module is asked first and the DRM class is read where it gave nothing, so a Jetson keeps its
   own numbers and every other host gets what its driver publishes.
-- When no supported DRM reader is available, the optional driver command `nvidia-smi` is queried
-  once per collection for GPU UUID, utilization, current graphics clock, maximum graphics clock, power
-  draw and power limit. The NVIDIA entry alone also has `power` (`power.draw`) and `power_limit`
-  (`power.limit`, the software limit the driver enforces), in watts with two decimals. On Ampere and
-  newer GPUs the driver reports `power.draw` averaged over one second; on older GPUs it is the
-  instantaneous reading. GPUs without a power sensor report both as `null` (`not_exposed`).
-  It is discovered from PATH or `/usr/lib/wsl/lib/nvidia-smi`; it is not installed by platmon.
-  `driver` is `nvidia`. One GPU is chosen by sorted UUID, with UUID and query field identifying each
+- `memory_used` and `memory_total` are in bytes: the GPU's own (dedicated) memory, from `amdgpu`
+  (`mem_info_vram_*`), NVIDIA (`memory.used`, `memory.total`) and Windows (Task Manager's dedicated GPU memory).
+  On an integrated GPU they are the part reserved for it, not the system memory it shares. A Jetson's GPU and
+  an `i915` card have no such memory and no such keys.
+- When no supported DRM reader is available, or an NVIDIA GPU sits beside one (see `gpus`), the optional
+  driver command `nvidia-smi` is queried for each GPU's UUID, name, utilization, current and maximum graphics
+  clock, power draw and limit, memory and temperature. The NVIDIA entry alone also has `name`, `power`
+  (`power.draw`) and `power_limit` (`power.limit`, the software limit the driver enforces), in watts with two
+  decimals. On Ampere and newer GPUs the driver reports `power.draw` averaged over one second; on older GPUs
+  it is the instantaneous reading. GPUs without a power sensor report both as `null` (`not_exposed`).
+  The temperature is in `temperature`, under the GPU's name (`(gpuN)` after it where two GPUs share a name).
+  The command is discovered from PATH or `/usr/lib/wsl/lib/nvidia-smi`; it is not installed by platmon.
+  `driver` is `nvidia`. `gpu` is the GPU with the smallest UUID, with UUID and query field identifying each
   sensor's `device_channel` source. Unsupported fields are null (`not_exposed`); invalid numbers
-  report `invalid_data`. Queries time out after 0.5 seconds and command failures report `io_error`
-  (execution permission errors report `permission_denied`). Failed queries do not reuse old readings.
+  report `invalid_data`.
   WSL support depends on the fields exposed by the installed NVIDIA driver. No native Linux or Docker
   NVIDIA hardware acceptance is implied by the WSL2 validation.
+- `nvidia-smi` never holds up the other readings. Each collection asks for one query, on a thread of its own,
+  and waits at most 0.1 s for it. A query that takes longer is used by the collections after it, until the
+  next one completes: those values are a collection or more old, their `sensor_meta` `read` is `null`, and
+  they do not count in `data_age_ms`. While the first such query runs, the group is `unavailable` / `no_data`.
+  A query is stopped after 2 seconds, and then, as when the command fails, the group reports `io_error`
+  (execution permission errors `permission_denied`): a failed query does not reuse old readings.
 - An `i915` card has no `usage` in the first collection (`null`): RC6 is a counter, so a share needs two
   readings, like a CPU warming up. A break longer than `max(3 × interval, 5 s)` is not averaged over, and
   a counter that went backwards starts again instead of reporting the jump.
@@ -281,8 +292,22 @@ sets neither.
 - A card whose driver has no reader here is still reported, with its `driver` and no numbers, so a host
   with a GPU platmon cannot measure does not look like a host without one: the group is `unavailable` /
   `not_exposed`. With no card at all it is `unavailable` / `not_detected`.
-- One DRM card is reported: the first, by card number, with a reader. Reading these DRM attributes does not wake
+- `gpu` is one GPU: the first DRM card, by card number, with a reader, else NVIDIA's. Reading these DRM attributes does not wake
   the GPU (measured on Meteor Lake: the same RC6 share at 0, 1 and 100 reads per second).
+
+`gpus`, present only where more than one GPU is read, lists them all as objects with the fields of `gpu`,
+which is the first of them:
+
+```json
+{"gpus": [{"usage": 3.0, "driver": "i915", "...": "..."},
+          {"name": "NVIDIA RTX A2000", "driver": "nvidia", "usage": 61.0, "memory_used": 2147483648, "...": "..."}]}
+```
+
+- The others have no `sensor_meta` record, energy total or history: those are of `gpu` alone.
+- On Linux a GPU beside the first DRM card is read only where that cannot keep it from sleeping: its runtime power
+  management is off (`device/power/control` is `on`) or, for NVIDIA, the driver reports Runtime D3 as disabled
+  or not supported. A laptop's second GPU that powers itself down is therefore left alone, and not listed.
+- Windows lists every hardware adapter that renders; virtual displays are left out.
 
 ### NPU
 
