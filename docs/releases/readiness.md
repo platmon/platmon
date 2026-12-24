@@ -4,8 +4,8 @@
 > - Release gates and evidence per version, newest first (1.13.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
 > - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
->   GPUs, and more of the collected values on every screen: being prepared (2026-12-24); the checks and
->   24 h soaks on devices are open.
+>   GPUs, and more of the collected values on every screen: being prepared (2026-12-24); the checks
+>   on the Orin, a Windows laptop and a desktop with an NVIDIA GPU passed, their 24 h soaks are running.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: published
 >   2026-12-22 and in the APT repository. CI passed on every merged change; the Orin's user unit and a Windows
@@ -68,13 +68,21 @@ Verified for this release so far:
 | --- | --- |
 | CI on each merged PR (#279 to #284) | passed |
 | `hub_contract.py` with platmon-hub 1.3.0, by hand on x86-64, before raising CI's pin from 1.2.0 | passed |
+| CI on #285's head `20259f3` (run 51603115489); its packages are the candidate below | all 52 checks passed |
+| the Orin (L4T R36.5.2), the arm64 deb's server (`3c39e8959b8b3f34`, `SHA256SUMS` OK) as a user unit (`install_user.sh`), beside the production service (1.8.2), 2026-12-24 | `deploy_check.py checks` 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, stop with the `nvidia-smi` probe, end); `gpu` and `power` as the production service gives them (`VDD_IN` 4.48 W), its energy total 63.0 J in 14.0 s; the production service untouched (active, `NRestarts=0`) |
+| the laptop `blake-01` (Core Ultra 7 155H, Windows 11 Home 26300), the zip's server (`24f0aefa758db2c2`) as the candidate service, 2026-12-24 | `windows_check.py checks --previous` 1.12.0's CI server (`120290e6ab25e86d`): 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, upgrade, end); the platmon service (1.8.2) untouched; the integrated Intel Arc GPU gives `memory_used` 0 of 128 MiB, its dedicated memory only |
+| the desktop `YURI` (Core i5-13600KF, GeForce RTX 4070 Ti, driver 610.88, Windows 11 Home 26300), the same server, 2026-12-24 | `windows_check.py checks --previous` 1.12.0's released server (`135785ba53fc55dd`): 9 of 9; the platmon service (1.11.0) untouched |
+| the same, the GPU's values against `nvidia-smi`, idle and with a page drawing at about 39 % (27 and 44 readings, not simultaneous) | under load, means of 38.95 % against 39.16 %, 2454 against 2455 MHz, 2052.6 against 2044.0 MiB used, 46.4 to 50.5 against 46 to 51 °C; `memory_total` 11,994 MiB against 12,282, the difference `nvidia-smi`'s reserved 288 MiB |
+| the desktop's WSL2 (Ubuntu 24.04), the amd64 deb's server (`6581e4db5869cb34`) run without installing it, against the same `nvidia-smi` (47 idle and 35 loaded readings) | `name`, `memory_total` (12,282 MiB), `power_limit` (285 W) and `max_freq` equal; under load, means of 39.23 against 39.20 %, 84.66 against 84.59 W, 2044.1 against 2044.7 MiB, 2457 MHz in both, 46 to 50 °C in both |
 
 Open:
 
-- The Orin's and a Windows PC's checks and 24 h soaks on this release's CI packages.
+- The 24 h soaks of the same servers on the Orin, the laptop and the desktop, started 2026-12-24 23:32, 23:31 and
+  23:41 KST.
 - The upgrade from a released version on a device whose `platmon.ini` was never edited (the notice, then
   `platmon set hub`), and Hub reading a device opened that way.
-- An NVIDIA GPU under native Linux, an AMD GPU's memory and a Windows GPU's memory on real hardware.
+- An NVIDIA GPU's driver under native Linux (WSL2 shows `nvidia-smi`'s real output, not the DRM and sleep
+  handling), an AMD GPU's memory, and a host with several GPUs.
 - Carried over from 1.12.0: RAPL and a battery's draw on real Linux hosts, the NPU under load on Windows, the
   tray on desktops, the release packages on the Orin, armhf on a real device.
 
