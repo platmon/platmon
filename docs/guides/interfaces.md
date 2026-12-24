@@ -154,7 +154,12 @@ and temperatures are drawn on the 0–100 scale of their bars; values without a
 top (bytes/s, W) use their own range. More than eight cores are drawn as one
 chart of their mean and the busiest core, each core's own chart on request.
 Temperatures, interfaces (loopback last) and filesystems keep the server's order;
-partitions are folded under one line a disk; Power & battery sums the rails.
+partitions are folded under one line a disk; Power & battery sums the rails and
+shows, in Wh, the energy each has used since the service started reading it.
+A GPU's memory is in Resources and its power, where the driver reports it, in
+Power & battery, beside the rails and not added to them; several GPUs are `GPU0`, `GPU1`, and so on.
+Resources also lists the busiest processes where `[processes]` is enabled
+([processes.md](../reference/processes.md)). The terminal client shows the same.
 **System** shows platform, uptime, OS, kernel, architecture, hostname and
 board-specific information (such as Jetson L4T); power mode stays under
 Power & battery. System only refreshes changed values and asks for no

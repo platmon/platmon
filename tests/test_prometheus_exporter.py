@@ -113,3 +113,22 @@ def test_scrape_reads_a_service_and_reports_one_that_is_down():
     finally:
         server.shutdown()
     assert pe.scrape("http://127.0.0.1:1", timeout=1).splitlines()[2:] == ["platmon_up 0"]
+
+
+def test_gpu_power_memory_and_energy():
+    gpu = {"name": "NVIDIA RTX A2000", "driver": "nvidia", "usage": 61.0, "power": 31.4, "power_limit": 70.0,
+           "memory_used": 2048, "memory_total": 4096, "energy": {"joules": 125.5, "gaps": 0}}
+    second = {"driver": "nvidia", "usage": 5.0, "power": None, "memory_used": 1, "memory_total": 2}
+    m = pe.Metrics()
+    pe.stats_metrics(m, {"gpu": gpu, "gpus": [gpu, second], "energy": {"VDD_IN": {"joules": 9.5}, "x": None}})
+    lines = m.text().splitlines()
+    for expected in ['platmon_gpu_usage_percent{device="nvidia"} 61.0', 'platmon_gpu_usage_percent{device="nvidia",gpu="1"} 5.0',
+                     'platmon_gpu_power_watts{device="nvidia"} 31.4', 'platmon_gpu_power_limit_watts{device="nvidia"} 70.0',
+                     'platmon_gpu_memory_bytes{device="nvidia",kind="used"} 2048',
+                     'platmon_gpu_memory_bytes{device="nvidia",gpu="1",kind="total"} 2',
+                     '# TYPE platmon_gpu_energy_joules_total counter', 'platmon_gpu_energy_joules_total{device="nvidia"} 125.5',
+                     '# TYPE platmon_energy_joules_total counter', 'platmon_energy_joules_total{rail="VDD_IN"} 9.5']:
+        assert expected in lines, expected
+    samples = [x.rpartition(" ")[0] for x in lines if not x.startswith("#")]
+    assert len(samples) == len(set(samples))  # no series twice
+    assert all(LINE.match(x) for x in lines if not x.startswith("#"))

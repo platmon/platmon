@@ -53,7 +53,7 @@ class Metrics:
 
 def stats_metrics(m, s):
     """What /api/stats holds: the snapshot's age, CPU, GPU, NPU, memory, root filesystem, temperatures, power,
-    fans, network and disk I/O counters, pressure and each collector's state."""
+    energy, fans, network and disk I/O counters, pressure and each collector's state."""
     sample = s.get("sample") or {}
     if sample.get("data_age_ms") is not None:
         m.add("platmon_data_age_seconds", "gauge", "Age of the snapshot's oldest current read.", sample["data_age_ms"] / 1000)
@@ -61,13 +61,20 @@ def stats_metrics(m, s):
     for c in s.get("cpu") or []:
         m.add("platmon_cpu_usage_percent", "gauge", "CPU usage over the last interval.", c.get("usage"), cpu=c.get("id"))
         m.add("platmon_cpu_frequency_hertz", "gauge", "CPU clock.", c.get("freq"), cpu=c.get("id"))
-    for group in ("gpu", "npu"):
-        g = s.get(group)
+    # the GPUs beside the first, on a device with several, have a gpu label; the first keeps the labels it has alone
+    others = [("gpu", g, {"gpu": i}) for i, g in enumerate(s.get("gpus") or []) if i]
+    for group, g, labels in [("gpu", s.get("gpu"), {}), *others, ("npu", s.get("npu"), {})]:
         if isinstance(g, dict):
-            device = g.get("driver") or ""
-            m.add(f"platmon_{group}_usage_percent", "gauge", f"{group.upper()} usage.", g.get("usage"), device=device)
-            m.add(f"platmon_{group}_frequency_hertz", "gauge", f"{group.upper()} clock.", g.get("freq"), device=device)
-            m.add(f"platmon_{group}_max_frequency_hertz", "gauge", f"{group.upper()} highest clock.", g.get("max_freq"), device=device)
+            labels = {"device": g.get("driver") or "", **labels}
+            m.add(f"platmon_{group}_usage_percent", "gauge", f"{group.upper()} usage.", g.get("usage"), **labels)
+            m.add(f"platmon_{group}_frequency_hertz", "gauge", f"{group.upper()} clock.", g.get("freq"), **labels)
+            m.add(f"platmon_{group}_max_frequency_hertz", "gauge", f"{group.upper()} highest clock.", g.get("max_freq"), **labels)
+            m.add(f"platmon_{group}_power_watts", "gauge", f"{group.upper()} power.", g.get("power"), **labels)
+            m.add(f"platmon_{group}_power_limit_watts", "gauge", f"{group.upper()} power limit.", g.get("power_limit"), **labels)
+            for kind in ("total", "used"):
+                m.add(f"platmon_{group}_memory_bytes", "gauge", f"{group.upper()} memory.", g.get("memory_" + kind), **labels, kind=kind)
+            m.add(f"platmon_{group}_energy_joules_total", "counter", f"{group.upper()} energy since the service started reading it.",
+                  (g.get("energy") or {}).get("joules"), **labels)
     mem = s.get("memory") or {}
     for key, kind in (("total", "total"), ("used", "used")):
         m.add("platmon_memory_bytes", "gauge", "Memory.", mem.get(key), kind=kind)
@@ -79,6 +86,9 @@ def stats_metrics(m, s):
         m.add("platmon_temperature_celsius", "gauge", "Temperature sensors.", value, sensor=sensor)
     for rail, value in (s.get("power") or {}).items():
         m.add("platmon_power_watts", "gauge", "Power rails.", value, rail=rail)
+    for rail, e in (s.get("energy") or {}).items():
+        m.add("platmon_energy_joules_total", "counter", "Energy of each power rail since the service started reading it.",
+              (e or {}).get("joules"), rail=rail)
     for f in s.get("fans") or []:
         m.add("platmon_fan_rpm", "gauge", "Fan speed.", f.get("rpm"), fan=f.get("name"))
         m.add("platmon_fan_percent", "gauge", "Fan duty.", f.get("percent"), fan=f.get("name"))

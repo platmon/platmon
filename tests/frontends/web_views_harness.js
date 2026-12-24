@@ -100,6 +100,29 @@ const clickGroup = prefix => el('history-groups').handlers.click({target: {close
   assert(signal.includes('<span class="t-warn">-75 dBm') && signal.includes('<div class="warn"'), 'the signal and its bar warn');
   low(80, -50);
   assert(run('batteryRows()').includes('<span>80 %') && run('wifiRows()').includes('<span>-50 dBm'), 'ok readings keep plain markup');
+  // GPU memory, power and energy, and the processes
+  const panel = (view, patch) => { run(view + '({...latestStats, ...' + JSON.stringify(patch) + '})'); return el(view === 'renderPower' ? 'pwr' : 'res').innerHTML; };
+  const card = {name: 'RTX <A>', driver: 'nvidia', usage: 61, freq: 1.41e9, max_freq: 2.1e9, power: 31.4, power_limit: 70,
+    memory_used: 2 * 2 ** 30, memory_total: 12 * 2 ** 30, energy: {joules: 5400}};
+  const one = panel('renderResources', {gpu: card});
+  assert(one.includes('<span>GPU <span class="muted">RTX &#60;A&#62;</span></span>') && one.includes('GPU memory</span><span>2.0G / 12.0G'));
+  const two = panel('renderResources', {gpu: card, gpus: [card, {driver: 'amdgpu', usage: 7}]});
+  assert(two.includes('<span>GPU0 ') && two.includes('GPU0 memory') && two.includes('<span>GPU1 <span class="muted">amdgpu') && !two.includes('GPU1 memory'));
+  const watts = panel('renderPower', {gpu: card, power: {a: 1, b: 2}, power_scope: {a: 'input', b: 'input'},
+    energy: {a: {joules: 3600}, b: {joules: 3.6e6}}});
+  assert(watts.includes('<span>a</span><span>1.00 W <span class="muted">· 1.00 Wh') && watts.includes('<b>3.00 W</b> <span class="muted">· 1.00 kWh'));
+  assert(watts.includes('<span>GPU</span><span>31.40 W <span class="muted">of 70 W</span> <span class="muted">· 1.50 Wh') && watts.includes('energy since'));
+  assert(!panel('renderPower', {gpu: {usage: 1}, power: {a: 1}}).includes('Wh'), 'an older server: no totals, no note');
+  const listed = extra => { run(`obsAt = performance.now(); obs = {groups: {processes: {state: 'ok', stale_after_ms: 15000,
+    observation: {data_age_ms: 0, stale: false}, data: ${JSON.stringify({scope: 'host', total: 512, running: 1, processes: [
+      {pid: 7, name: '<x>', unit: 'a.service', cpu_percent: 105.25, rss_bytes: 317444096}, {pid: 8, name: 'sh', unit: null, cpu_percent: null, rss_bytes: 0}], ...extra})}}}}`);
+    return run('processRows()'); };
+  const plain = listed({});
+  assert(plain.includes('&#60;x&#62; <span class="muted">a.service') && plain.includes('105.3 %') && plain.includes('303M') && !plain.includes('Est. W'));
+  assert(el('proc-cap').textContent.startsWith('512 total · 1 running'));
+  assert(listed({power_estimate: {processes: [{pid: 7, watts: 0.42}, {pid: 8, watts: null}]}}).includes('0.42') && run('processRows()').includes('experimental estimate'));
+  assert.equal(listed({processes: []}), '');
+  for (const id of ['cpu', 'cpu-cap', 'res', 'psi', 'pwr', 'pwr-cap', 'proc-cap']) { el(id).innerHTML = ''; el(id).textContent = ''; }  // drawn by hand above
   // a disk that fills up is reported while the page stays on Overview, without opening Storage
   const disk = pct => ({state: 'ok', stale_after_ms: 90000, observation: {data_age_ms: 0, stale: false},
     data: {filesystems: [{total_bytes: 100, used_bytes: pct, mount_points: [{path: '/data'}]}], partitions: []}});
