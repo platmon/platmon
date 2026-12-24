@@ -98,7 +98,7 @@ fn change(verb: &str, bind: IpAddr, hubs: &[IpAddr], addresses: &[IpAddr]) -> Re
 /// header (at the end, with the header, without that section). Comments, order and line ends stay.
 fn with_key(text: &str, key: &str, value: &str) -> String {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let line = format!("{} = {}", key, value);
+    let line = format!("{} = {}", key, value).trim_end().to_string();
     let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
     let (mut header, mut found, mut inside) = (None, None, false);
     for (i, l) in lines.iter().enumerate() {
@@ -372,11 +372,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("platmon-hub-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("platmon.ini");
-        std::fs::write(&path, include_str!("../../platmon.ini")).unwrap();
+        let shipped = "; comment\n[http]\nenabled = yes\nbind = 127.0.0.1\nport = 9797\nhubs =\n\n[wifi]\ninterval = 5\n";
+        std::fs::write(&path, shipped).unwrap();
         run("set", &ips("192.0.2.1,192.0.2.2"), &path, false).unwrap();
         assert_eq!(read(&path).unwrap(), ("0.0.0.0".parse().unwrap(), ips("192.0.2.1,192.0.2.2"), 9797));
         run("unset", &[], &path, false).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap().replace("hubs = \n", "hubs =\n"), include_str!("../../platmon.ini"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), shipped); // back as it was
         // a value continued on the next line would be left half behind
         let odd = "[http]\nbind = 0.0.0.0\nhubs = 192.0.2.1,\n  192.0.2.2\n";
         std::fs::write(&path, odd).unwrap();
