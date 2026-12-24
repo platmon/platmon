@@ -49,7 +49,7 @@ const clickGroup = prefix => el('history-groups').handlers.click({target: {close
   assert.equal(el('system-version').textContent, 'platmon v9.8.7');
   assert.equal(count('api/stats'), 1);
   assert.equal(count('api/history'), 0, 'overview does not request graphs');
-  assert.equal(count('api/observations'), 0);
+  assert.equal(count('api/observations'), 1, 'overview asks for observations: Needs attention reads them');
   assert(el('overview').innerHTML.includes('30.0<span class="unit">%'));
   assert(el('overview').innerHTML.includes('Busiest <span class="">CPU'), 'CPU names its busiest core');
   assert(el('overview').innerHTML.includes('60.0<span class="unit">°C') && el('overview').innerHTML.includes('&#60;b&#62;hot'));
@@ -100,7 +100,16 @@ const clickGroup = prefix => el('history-groups').handlers.click({target: {close
   assert(signal.includes('<span class="t-warn">-75 dBm') && signal.includes('<div class="warn"'), 'the signal and its bar warn');
   low(80, -50);
   assert(run('batteryRows()').includes('<span>80 %') && run('wifiRows()').includes('<span>-50 dBm'), 'ok readings keep plain markup');
-  run('obs = null'); now = 0;
+  // a disk that fills up is reported while the page stays on Overview, without opening Storage
+  const disk = pct => ({state: 'ok', stale_after_ms: 90000, observation: {data_age_ms: 0, stale: false},
+    data: {filesystems: [{total_bytes: 100, used_bytes: pct, mount_points: [{path: '/data'}]}], partitions: []}});
+  observations.groups.storage = disk(97);
+  now += 11000; intervals.forEach(fn => fn()); await flush(); intervals.forEach(fn => fn());
+  assert.equal(count('api/observations'), 2);
+  assert(el('attention').innerHTML.includes('pill crit" href="#storage">/data') && !el('attention').hidden);
+  assert.equal(el('tab-storage').attrs['data-attention'], 'crit', 'and its tab is marked');
+  delete observations.groups.storage;
+  run('obs = null; obsAsked = 0'); now = 0; requests.splice(requests.lastIndexOf('api/observations'), 1);
   run('LIMITS.temperature = [80, 90]');
   assert(el('overview').innerHTML.includes('eth0') && !el('overview').innerHTML.includes('999999'));
   const networkOverview = interfaces => run('overviewRows({...latestStats, network: ' + JSON.stringify({interfaces}) + '})');
@@ -180,14 +189,17 @@ const clickGroup = prefix => el('history-groups').handlers.click({target: {close
   assert.equal(count('api/stats'), 4, 'return requests one fresh stats snapshot');
   assert.equal(el('err').textContent, '');
   assert.equal(count('api/history'), 1, 'return to overview still does not request history');
+  intervals.forEach(fn => fn()); await flush();
   const optionalBefore = [count('api/history'), count('api/observations')];
+  assert.equal(optionalBefore[1], 2, 'tab return on overview refreshes the observations');
   assert.equal(el('system-os').textContent, '', 'system fields are not rendered in other views');
   await switchTo('system');
   assert.equal(el('history-panel').hidden, true);
   assert.equal(el('system-platform').textContent, 'Linux');
   assert.equal(el('system-l4t-row').hidden, true, 'unsupported fields are hidden');
   now += 30000; intervals.forEach(fn => fn()); await flush();
-  assert.deepEqual([count('api/history'), count('api/observations')], optionalBefore, 'System does not poll optional endpoints even when due');
+  assert.equal(count('api/history'), optionalBefore[0], 'System has no graphs: no history request even when due');
+  assert.equal(count('api/observations'), optionalBefore[1] + 1, 'the status slot is on every view: one observations request when due');
   stats.system = {os: 'Ubuntu 22.04.5 LTS', kernel: '5.15.199-tegra', arch: 'aarch64', hostname: '<b>host</b>',
     l4t: 'R36.5.2', '<b>custom</b>': '<i>value</i>'};
   stats.uptime = 3 * 86400 + 7 * 3600 + 41 * 60;

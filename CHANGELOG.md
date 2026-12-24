@@ -28,6 +28,9 @@ API schema versions are independent of release versions.
 - **Security: control characters in reported names** no longer reach the terminal. The `platmon` command (live
   view, `--once`, `measure`) and `/text` show each one as `?`, so a server the command reads, or a name on
   the device, cannot send the terminal an escape sequence. `/api/` answers are unchanged.
+- **Web page: Needs attention no longer misses warnings on Overview.** A full second disk, a low battery or a
+  weak Wi-Fi signal appeared only after opening its view; the page now asks for `/api/observations` on every
+  view, at most every 10 s, as the terminal client does.
 
 ## 1.12.0 — 2026-12-20
 

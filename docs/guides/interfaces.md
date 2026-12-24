@@ -142,10 +142,9 @@ The battery defaults are this project's choice. Both depend on the device: one f
 or one that must reach a charger in time, may need others.
 These are instantaneous thresholds, not alerts based on persistence;
 change them in the service's `[thresholds]` configuration.
-Other filesystem, battery and Wi-Fi warnings use the cached Storage, Battery and Wi-Fi observations only
-while they are current; an empty bay or a disconnected interface raises nothing. Staying on Overview does
-not refresh those observations; open Storage, Network or Power & battery to fetch them. Their warnings
-disappear when the observation becomes stale. The Power & battery and Network views color the charge and
+Other filesystem, battery and Wi-Fi warnings come from the Storage, Battery and Wi-Fi observations, which
+the page asks for at most every 10 s on every view, only while they are current; an empty bay or a
+disconnected interface raises nothing, and a warning disappears when its observation becomes stale. The Power & battery and Network views color the charge and
 the signal by the same levels; the signal's bar runs from −90 dBm (empty) to −30 dBm (full) in both viewers.
 
 The **Resources, Network, Storage, Temperature** and
@@ -158,8 +157,8 @@ Temperatures, interfaces (loopback last) and filesystems keep the server's order
 partitions are folded under one line a disk; Power & battery sums the rails.
 **System** shows platform, uptime, OS, kernel, architecture, hostname and
 board-specific information (such as Jetson L4T); power mode stays under
-Power & battery. System only refreshes changed values and does not make
-optional API requests.
+Power & battery. System only refreshes changed values and asks for no
+history.
 
 A shared header presents the model, host, uptime and **Live / Partial /
 Offline** state on every tab. The status tooltip includes sample number and
