@@ -24,6 +24,9 @@ python3 scripts/prometheus_exporter.py --platmon http://192.168.55.53:9797 --lis
 curl -s 127.0.0.1:9798/metrics | head
 ```
 
+A device read from another machine must be [opened to it](deployment.md#reading-a-device-from-another-machine)
+first.
+
 `--platmon` is the service to read (default `http://127.0.0.1:9797`); `--listen` is the IPv4 address and
 port to answer on (default `127.0.0.1:9798`). Like platmon's API, `/metrics` has no authentication. One
 exporter reads one service: run one per device, or one per device on the Prometheus host.

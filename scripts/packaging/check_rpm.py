@@ -28,8 +28,9 @@ INI = Path("/etc/platmon/platmon.ini")
 LOCAL_UNIT = Path("/etc/systemd/system/platmon.service")
 CUSTOM = "[http]\nport = 19797\n[history]\nretention = 300\n"
 PORT = 19797
-NOTICE = ("platmon serves http://0.0.0.0:9797 (every IPv4 interface) without authentication.\n"
-          "To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon")
+NOTICE = ("platmon serves http://127.0.0.1:9797 without authentication.\n"
+          "Only this host can reach it. To read it from another machine (platmon-hub, a browser):\n"
+          "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine")
 
 
 def invoke(*args, success=True):
@@ -128,7 +129,7 @@ def lifecycle(first, second):
     # The upgrade keeps the INI and restarts the service.
     out = rpm("-U", str(second), str(second_frontend))
     assert "health check skipped" not in out and "failed" not in out, out
-    assert "without authentication" not in out, out  # an upgrade does not repeat it
+    assert "without authentication" not in out and "NOTICE" not in out, out  # an upgrade does not repeat it
     assert installed("platmon") == second_version and installed("platmon-frontend") == second_version
     after, exe = ready()
     assert exe == SERVER and after["instance_id"] != before["instance_id"]

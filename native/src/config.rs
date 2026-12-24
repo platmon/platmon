@@ -18,7 +18,7 @@ const DEFAULTS: &[(&str, &[(&str, &str, Kind)])] = &[
     ("pressure", &[("enabled", "yes", Kind::Bool)]),
     ("processes", &[("enabled", "no", Kind::Bool), ("interval", "5.0", Kind::Float), ("top", "10", Kind::Int),
                     ("power_estimate", "no", Kind::Bool)]),
-    ("http", &[("enabled", "yes", Kind::Bool), ("bind", "0.0.0.0", Kind::Str), ("port", "9797", Kind::Int), ("web", "yes", Kind::Bool),
+    ("http", &[("enabled", "yes", Kind::Bool), ("bind", "127.0.0.1", Kind::Str), ("port", "9797", Kind::Int), ("web", "yes", Kind::Bool),
                ("hosts", "", Kind::Str)]),
     ("thresholds", &[("cpu", "80, 90", Kind::Str), ("gpu", "80, 90", Kind::Str), ("memory", "80, 90", Kind::Str),
                      ("filesystem", "80, 90", Kind::Str), ("temperature", "", Kind::Str), ("battery", "20, 10", Kind::Str),
@@ -589,7 +589,7 @@ mod tests {
     fn file_overrides_defaults() {
         let cfg = load_text("[http]\nport = 9000\nweb = no\n", None).ok().unwrap();
         assert!(cfg.int("http", "port") == 9000 && !cfg.flag("http", "web") && cfg.flag("http", "enabled"));
-        assert_eq!(cfg.text("http", "bind"), "0.0.0.0"); // untouched keys keep their default
+        assert_eq!(cfg.text("http", "bind"), "127.0.0.1"); // untouched keys keep their default
     }
 
     #[test]

@@ -252,12 +252,19 @@ sensor or filesystem is exposed. The unauthenticated API belongs on a trusted ne
 
 The first installation (not an upgrade) ends by saying where the service listens, from the checked
 configuration's `[http] bind` and `port`, and that it has no authentication; when the bind is not a
-loopback address it adds how to restrict it. `deploy/systemd/install.sh` says the same on its first run.
+loopback address it adds how to restrict it, and when it is, where to read how to open
+it. `deploy/systemd/install.sh` says the same on its first run.
 
 ```text
-platmon serves http://0.0.0.0:9797 (every IPv4 interface) without authentication.
-To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon
+platmon serves http://127.0.0.1:9797 without authentication.
+Only this host can reach it. To read it from another machine (platmon-hub, a browser):
+https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine
 ```
+
+An upgrade that moves the service from an address other machines reach to a loopback one prints a `NOTICE`
+with both addresses: up to 1.12.0 the Linux default was `0.0.0.0`, and dpkg and rpm replace a `platmon.ini`
+nobody edited. The upgrade reads the old address with the installed server, so one from 1.6.0 or earlier,
+which has it under another name, prints none.
 
 ```sh
 sudo apt remove platmon    # removes code and stops service; preserves config

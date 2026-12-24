@@ -4,7 +4,9 @@
 > - Install the `.deb` from the signed APT repository (check the key fingerprint first) on an Ubuntu or
 >   Debian-derived host with systemd; the web page and the `platmon` command (`platmon-frontend`, installed
 >   with it) come too, no Python needed.
-> - Then run `platmon`, open `http://<device>:9797`, or `curl` `/api/status`.
+> - Then run `platmon`, open `http://localhost:9797` on the device, or `curl` `/api/status`; another
+>   machine, platmon-hub included, reads it once you
+>   [open it](deployment.md#reading-a-device-from-another-machine).
 > - Settings live in `/etc/platmon/platmon.ini`; the API has no authentication.
 > - Windows 11 (x86_64): the installer `platmon-<version>-windows-x86_64.msi`, or the zip to try it
 >   ([Windows](#windows)).
@@ -113,7 +115,8 @@ Other Linux systems can use the release source archive and the
 installation lifecycle, migration and rollback.
 
 To watch several devices in one place, run [platmon-hub](https://github.com/platmon/platmon-hub)
-on another computer. Which Hub release reads which platmon release, and what checked each pairing, is in
+on another computer and [open each device to it](deployment.md#reading-a-device-from-another-machine).
+Which Hub release reads which platmon release, and what checked each pairing, is in
 [platmon-hub compatibility](../reference/hub-compatibility.md).
 
 ## Windows
@@ -244,7 +247,8 @@ curl -s localhost:9797/api/status
 curl -s localhost:9797/api/stats
 ```
 
-From another machine:
+The service listens on `127.0.0.1` only by default. From another machine, once the device is
+[opened to it](deployment.md#reading-a-device-from-another-machine):
 
 ```sh
 platmon 192.168.55.53       # default HTTP port: 9797
@@ -314,8 +318,8 @@ for precise behavior.
 ## Security and support
 
 The HTTP API has **no authentication**. The default `[http]` bind is
-`0.0.0.0:9797` (IPv4); run only on trusted networks or restrict its
-bind address and network exposure. `bind = ::` serves IPv6 instead
+`127.0.0.1:9797`, this host only; `bind = 0.0.0.0` serves every IPv4 interface, so open it
+only [to the machines that read it](deployment.md#reading-a-device-from-another-machine). `bind = ::` serves IPv6 instead
 ([deployment](deployment.md#network-troubleshooting)).
 Device-specific and optional metric availability is explained in
 [CLI and web interfaces](interfaces.md#data-coverage-and-limitations)

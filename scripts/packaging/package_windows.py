@@ -207,11 +207,11 @@ def check_binary(path, server=True, what="platmon command"):
 
 
 def local_ini(root):
-    """platmon.ini with bind = 127.0.0.1 and Windows line ends (Notepad shows either)."""
+    """platmon.ini, listening on this PC only as shipped, with Windows line ends (Notepad shows either)."""
     text = (root / "platmon.ini").read_text(encoding="utf-8")
-    if text.count("\nbind = 0.0.0.0\n") != 1:
-        raise ValueError("platmon.ini: no single 'bind = 0.0.0.0' line to change")
-    return text.replace("\nbind = 0.0.0.0\n", "\nbind = 127.0.0.1\n").replace("\n", "\r\n").encode("utf-8")
+    if text.count("\nbind = 127.0.0.1\n") != 1:
+        raise ValueError("platmon.ini: no single 'bind = 127.0.0.1' line")
+    return text.replace("\n", "\r\n").encode("utf-8")
 
 
 def members(root, server, command, tray, release):

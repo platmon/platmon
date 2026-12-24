@@ -9,6 +9,11 @@ case "$1" in
                 exit 1
             fi
         fi
+        # The address the installed release listens on, for postinst's notice when the new default closes it.
+        if [ "$1" = upgrade ] && [ -x /usr/lib/platmon/platmon-server ]; then
+            /usr/lib/platmon/platmon-server config-check /etc/platmon/platmon.ini 2>/dev/null |
+                sed -n 's/.*"http":{[^}]*"bind":"\([^"]*\)".*/\1/p' > /run/platmon-upgrade-bind || true
+        fi
         if command -v docker >/dev/null 2>&1 &&
            [ -n "$(docker ps -q --filter label=com.docker.compose.project=platmon 2>/dev/null || true)" ]; then
             echo "platmon is running in Docker; stop that instance before installing" >&2

@@ -14,8 +14,8 @@ done
 for u in $units; do [ ! -e "/etc/systemd/system/$u" ] || { echo "/etc/systemd/system/$u exists" >&2; exit 1; }; done
 [ "$(command -v systemctl)" = /usr/bin/systemctl ] || { echo "systemctl is not /usr/bin/systemctl" >&2; exit 1; }
 sha256sum -c platmon-server.sha256
-grep -qx 'bind = 0.0.0.0' /etc/platmon/platmon.ini && grep -qx 'port = 9797' /etc/platmon/platmon.ini \
-  || { echo "/etc/platmon/platmon.ini: no 'bind = 0.0.0.0' or 'port = 9797' line to change" >&2; exit 1; }
+grep -Eqx 'bind = (0\.0\.0\.0|127\.0\.0\.1)' /etc/platmon/platmon.ini && grep -qx 'port = 9797' /etc/platmon/platmon.ini \
+  || { echo "/etc/platmon/platmon.ini: no 'bind = 0.0.0.0' (or 127.0.0.1) or 'port = 9797' line" >&2; exit 1; }
 sed "s/@USER@/$user/" sudoers.in > sudoers.checked
 visudo -cf sudoers.checked
 install -d -m 0755 /usr/lib/platmon-candidate /usr/lib/platmon-candidate/fakebin /etc/platmon-candidate

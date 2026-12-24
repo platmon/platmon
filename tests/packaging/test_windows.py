@@ -69,7 +69,7 @@ def test_zip_contents_and_checksum(tmp_path, exe):
         assert top + "web/index.html" in names and all(n.startswith(top) for n in names)
         assert z.read(top + "platmon-server.exe") == exe.read_bytes()
         ini = z.read(top + "platmon.ini").decode("utf-8")
-        assert "\r\nbind = 127.0.0.1\r\n" in ini and "0.0.0.0" not in ini.split("[http]", 1)[1].split("[", 1)[0]
+        assert "\r\nbind = 127.0.0.1\r\n" in ini and "\nbind = 0.0.0.0" not in ini
         readme = z.read(top + "README.txt").decode("utf-8")
         assert f"platmon {release} for Windows" in readme and "EXPERIMENTAL" not in readme and "vc_redist" not in readme
         assert f"platmon-{release}-windows-x86_64.msi" in readme and "Supported on Windows 11" in readme

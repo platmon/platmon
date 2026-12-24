@@ -26,9 +26,10 @@ dashboard, a tray icon and an HTTP API.
   dashboards costs the device no more collections than opening none.
 
 > [!WARNING]
-> The service has **no authentication** and listens on all IPv4 interfaces (`0.0.0.0:9797`) by default.
-> Anyone who can reach the port can read the host name, kernel, interfaces and the other readings. Use it
-> on trusted networks, or [restrict it](docs/guides/deployment.md#choosing-what-is-served). See the
+> The service has **no authentication**. By default it answers this device only (`127.0.0.1:9797`; up to
+> 1.12.0 every IPv4 interface on Linux). Once opened, anyone who can reach the port can read the host name,
+> kernel, interfaces and the other readings: before platmon-hub or a browser elsewhere reads it,
+> [open it to that machine only](docs/guides/deployment.md#reading-a-device-from-another-machine). See the
 > [security policy](SECURITY.md).
 
 ## Install
@@ -67,18 +68,19 @@ The service starts with the install. Other ways in, all running the same server:
 
 ```sh
 platmon                        # live terminal view of this device; 1-7 switch views, q quits
-platmon 192.168.55.53          # another device
+platmon 192.168.55.53          # another device, once it is opened to this one
 platmon --once                 # one plain snapshot, for scripts and logs
 platmon measure -- make -j4    # the energy a command's run used, per power reading
 curl -s localhost:9797/text    # the same screen without the client
 curl -s localhost:9797/api/stats
 ```
 
-Open `http://<device>:9797` for the dashboard. Settings are in `/etc/platmon/platmon.ini`, where every
+Open `http://localhost:9797` on the device for the dashboard. Settings are in `/etc/platmon/platmon.ini`, where every
 key is listed with its default; restart the service after an edit (`sudo systemctl restart platmon`).
 
 To watch several devices in one place, run [platmon-hub](https://github.com/platmon/platmon-hub) on
-another computer: it reads each device's API and adds history, alerts and exports. Which Hub release
+another computer, and [open each device to it](docs/guides/deployment.md#reading-a-device-from-another-machine):
+it reads each device's API and adds history, alerts and exports. Which Hub release
 reads which platmon release: [platmon-hub compatibility](docs/reference/hub-compatibility.md).
 
 ```mermaid

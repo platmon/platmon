@@ -106,7 +106,8 @@ VDD_CPU_GPU_CV         8.400        4.0      2.10  integrated  component
 
 ## Web dashboard
 
-Open `http://<device>:9797` (with `[http] web = yes`, the default).
+Open `http://localhost:9797` on the device, or `http://<device>:9797` from a machine it is
+[opened to](deployment.md#reading-a-device-from-another-machine) (with `[http] web = yes`, the default).
 The **Overview** shows CPU, memory, available GPU, root filesystem
 capacity and the hottest temperature, in one row on a wide screen and as rows
 of one card on a phone, so all five are on its first screen. CPU is the mean

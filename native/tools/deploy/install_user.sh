@@ -16,8 +16,8 @@ for u in $units; do [ ! -e "$dir/$u" ] || { echo "$dir/$u exists: run uninstall_
 [ "$(command -v systemctl)" = /usr/bin/systemctl ] || { echo "systemctl is not /usr/bin/systemctl" >&2; exit 1; }
 systemctl --user show-environment >/dev/null || { echo "no systemd user manager to install into" >&2; exit 1; }
 sha256sum -c platmon-server.sha256
-grep -qx 'bind = 0.0.0.0' /etc/platmon/platmon.ini && grep -qx 'port = 9797' /etc/platmon/platmon.ini \
-  || { echo "/etc/platmon/platmon.ini: no 'bind = 0.0.0.0' or 'port = 9797' line to change" >&2; exit 1; }
+grep -Eqx 'bind = (0\.0\.0\.0|127\.0\.0\.1)' /etc/platmon/platmon.ini && grep -qx 'port = 9797' /etc/platmon/platmon.ini \
+  || { echo "/etc/platmon/platmon.ini: no 'bind = 0.0.0.0' (or 127.0.0.1) or 'port = 9797' line" >&2; exit 1; }
 for u in $units; do
   sed -e 's|/usr/lib/platmon-candidate|%h/.local/lib/platmon-candidate|g' \
       -e 's|/etc/platmon-candidate|%h/.config/platmon-candidate|g' \

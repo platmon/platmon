@@ -144,6 +144,8 @@ elif not ("up" in args or "logs" in args):
     assert any("exec" in call for call in recorded) == (mode == "host")
 
 
+OPEN_IT = "Only this host can reach it. To read it from another machine (platmon-hub, a browser):"
+GUIDE = "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine"
 LISTENING = [  # [http] as config-check prints it -> what the first installation says
     ('{"http":{"enabled":true,"bind":"0.0.0.0","port":9797,"web":true}}',
      ["platmon serves http://0.0.0.0:9797 (every IPv4 interface) without authentication.",
@@ -151,8 +153,10 @@ LISTENING = [  # [http] as config-check prints it -> what the first installation
     ('{"http":{"enabled":true,"bind":"192.168.1.5","port":8080,"web":false}}',
      ["platmon serves http://192.168.1.5:8080 without authentication.",
       "To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon"]),
-    ('{"http":{"enabled":true,"bind":"127.0.0.1","port":9797,"web":true}}',  # loopback: nothing to restrict
-     ["platmon serves http://127.0.0.1:9797 without authentication."]),
+    ('{"http":{"enabled":true,"bind":"127.0.0.1","port":9797,"web":true}}',  # loopback: how to open it
+     ["platmon serves http://127.0.0.1:9797 without authentication.", OPEN_IT, GUIDE]),
+    ('{"http":{"enabled":true,"bind":"::1","port":9797,"web":true}}',
+     ["platmon serves http://::1:9797 without authentication.", OPEN_IT, GUIDE]),
     ('{"http":{"enabled":false,"bind":"0.0.0.0","port":9797,"web":true}}', []),  # nothing listens
     ('{"error":"[http] unknown key(s): prot"}', []),
 ]
@@ -173,3 +177,24 @@ def test_the_first_installation_says_where_it_listens(tmp_path, path, checked, s
     script = f'binary={server}\nconfig=/etc/platmon/platmon.ini\n{function}listen_notice\n'
     out = subprocess.run(["sh", "-c", script], text=True, capture_output=True, check=True)
     assert out.stdout.splitlines() == said and not out.stderr
+
+
+@pytest.mark.parametrize("path", ["packaging/debian/postinst", "packaging/rpm/platmon.spec"])
+@pytest.mark.parametrize("before, now, said", [
+    ("0.0.0.0", "127.0.0.1", True), ("192.168.1.5", "::1", True), ("0.0.0.0", "0.0.0.0", False),
+    ("127.0.0.1", "127.0.0.1", False), ("127.0.0.1", "0.0.0.0", False), ("", "127.0.0.1", False), (None, "127.0.0.1", False)])
+def test_an_upgrade_that_closes_the_service_says_so(tmp_path, path, before, now, said):
+    """An untouched platmon.ini follows the new default bind: the devices other machines read must hear of it."""
+    import re
+    text = (ROOT / path).read_text(encoding="utf-8")
+    function = re.search(r"^closed_notice\(\) \{\n.*?^\}\n", text, re.S | re.M).group(0)
+    server = tmp_path / "platmon-server"
+    server.write_text(f"#!/bin/sh\necho '{{\"core\":{{}},\"http\":{{\"enabled\":true,\"bind\":\"{now}\",\"port\":9797}}}}'\n")
+    server.chmod(0o755)
+    left = tmp_path / "bind"
+    if before is not None:
+        left.write_text(before + "\n")
+    function = function.replace("/usr/lib/platmon/platmon-server", str(server))
+    out = subprocess.run(["sh", "-euc", f"{function}closed_notice {left}\n"], text=True, capture_output=True, check=True)
+    assert out.stdout.startswith(f"NOTICE: platmon now listens on {now} only (before: {before}).") == said and not out.stderr
+    assert bool(out.stdout) == said and not left.exists()
