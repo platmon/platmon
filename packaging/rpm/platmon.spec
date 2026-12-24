@@ -29,6 +29,11 @@ if [ "$1" -eq 1 ]; then
         exit 1
     fi
 fi
+# The address the installed release listens on, for the notice in %posttrans when the new default closes it.
+if [ "$1" -gt 1 ] && [ -x /usr/lib/platmon/platmon-server ]; then
+    /usr/lib/platmon/platmon-server config-check /etc/platmon/platmon.ini 2>/dev/null |
+        sed -n 's/.*"http":{[^}]*"bind":"\([^"]*\)".*/\1/p' > /run/platmon-upgrade-bind || :
+fi
 if command -v docker >/dev/null 2>&1 &&
    [ -n "$(docker ps -q --filter label=com.docker.compose.project=platmon 2>/dev/null || true)" ]; then
     echo "platmon is running in Docker; stop that instance before installing" >&2
@@ -48,7 +53,9 @@ listen_notice() {
     [ "$bind" != 0.0.0.0 ] || where=" (every IPv4 interface)"
     echo "platmon serves http://$bind:$port$where without authentication."
     case $bind in
-        127.*) ;;
+        127.* | ::1)
+            echo "Only this host can reach it. To read it from another machine (platmon-hub, a browser):"
+            echo "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine" ;;
         *) echo "To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon" ;;
     esac
 }
@@ -82,6 +89,20 @@ elif [ "$status" -ne 0 ]; then
     echo "platmon config check failed (exit $status): $why; platmon.service was not restarted" >&2
     exit 1
 fi
+# An upgrade that replaced an untouched platmon.ini, or changed the built-in default under a file without a
+# bind line, can close a service that other machines read: say so. %%pre left the old address in FILE.
+closed_notice() {
+    [ -f "$1" ] || return 0
+    before=$(cat "$1")
+    rm -f "$1"
+    now=$(/usr/lib/platmon/platmon-server config-check /etc/platmon/platmon.ini 2>/dev/null | sed -n 's/.*"http":{[^}]*"bind":"\([^"]*\)".*/\1/p')
+    case $before in "" | 127.* | ::1) return 0 ;; esac
+    case $now in 127.* | ::1) ;; *) return 0 ;; esac
+    echo "NOTICE: platmon now listens on $now only (before: $before). Other machines, platmon-hub included, can no longer read this device."
+    echo "To open it again, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon"
+    echo "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine"
+}
+closed_notice /run/platmon-upgrade-bind
 [ -d /run/systemd/system ] || exit 0
 systemctl daemon-reload
 if ! systemctl -q is-enabled platmon.service && ! systemctl -q is-active platmon.service; then

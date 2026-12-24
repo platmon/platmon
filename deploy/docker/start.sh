@@ -72,6 +72,10 @@ for _ in $(seq 30); do
             view=platmon
             [ "$host:${port:-9797}" = localhost:9797 ] || view="platmon $host:$port"
             echo "platmon is up on port ${port:-9797} (restarts with Docker at boot) - $change; look at it with: $view"
+            if grep -Eq '^bind *= *(127\.|::1)' platmon.ini; then
+                echo "only this host can reach it; to read it from another machine (platmon-hub, a browser), see"
+                echo "docs/guides/deployment.md, \"Reading a device from another machine\""
+            fi
             exit 0 ;;
         unhealthy) break ;;
     esac

@@ -5,8 +5,10 @@
 >   built Docker image; all listen on port 9797.
 > - All three run the native server: the source install from `native/build.sh`'s build of the checkout,
 >   the container from its own build stage.
-> - `[http] bind` and `web` choose who can read it: everything (the default), the API without the page,
->   or this host only ([Choosing what is served](#choosing-what-is-served)).
+> - `[http] bind` and `web` choose who can read it: this host only (the default), or other machines
+>   too, with or without the page ([Choosing what is served](#choosing-what-is-served)).
+> - platmon-hub on another machine needs the device opened to it: a firewall rule, a VPN address or an SSH
+>   tunnel ([how](#reading-a-device-from-another-machine)).
 > - CPU energy (RAPL) needs an opt-in permission step, with a side-channel risk to weigh first
 >   ([CPU energy](#cpu-energy-rapl)).
 > - Expose the unauthenticated API only to trusted networks. The repository ships a Dockerfile, not an
@@ -29,7 +31,7 @@ flowchart TB
         Choice --> Container["Locally built Docker container<br/>code: /opt/platmon<br/>host networking"]
         Config["Checkout platmon.ini"] -->|"read-only mount"| Container
         Mounts["Host root and firmware<br/>plus configured extra mounts"] -->|"read-only, root non-recursive"| Container
-        Unit --> HTTP["Host HTTP listener<br/>configured bind and port<br/>default: 0.0.0.0:9797"]
+        Unit --> HTTP["Host HTTP listener<br/>configured bind and port<br/>default: 127.0.0.1:9797"]
         Container -->|"no port mapping"| HTTP
     end
     Clients["CLI, browser and API consumers<br/>on the host or a trusted network"] -->|"HTTP requests"| HTTP
@@ -197,9 +199,14 @@ choose what is served, on Linux and Windows alike:
 
 | Use | `bind` | `web` | Who can read it |
 | --- | --- | --- | --- |
-| Browser, Hub and CLI (the default) | `0.0.0.0` | `yes` | the host and its networks |
+| This host only (the default) | `127.0.0.1` | `yes` (or `no`) | programs on the host: `platmon` with no address, a browser there, `curl localhost:9797` |
+| Browser, Hub and CLI elsewhere | `0.0.0.0` | `yes` | the host and its networks |
 | Hub and remote CLI, no page | `0.0.0.0` | `no` | the host and its networks; `/` answers 404 |
-| This host only | `127.0.0.1` | `no` (or `yes`) | programs on the host: `platmon` with no address, `curl localhost:9797` |
+
+Up to 1.12.0 the default on Linux was `0.0.0.0`. An upgrade keeps an edited `platmon.ini`, but replaces an
+untouched one, and a file without a `bind` line follows the new default: the device then answers itself only,
+and the package says so as it upgrades. The Docker container reads the checkout's `platmon.ini`, so a
+`git pull` changes it there. To keep a device open, set `bind` as below.
 
 The page's files come from the web directory (`--web DIR`): in the packages `/usr/share/platmon/frontends/web`,
 which the `platmon-frontend` package installs. The server lists none of them; it sends any file there of a
@@ -209,10 +216,45 @@ levels and version from `/api/status`. A package installed without `platmon-fron
 working for the API, and `/` answers 404 naming `platmon-frontend`: install it, or set `web = no`. The source
 installation, the container and the Windows zip and installer always have the page.
 
-With `bind = 127.0.0.1` the Hub cannot reach the device. To open the page from another machine anyway, use
-an SSH tunnel (`ssh -L 9797:127.0.0.1:9797 user@device`, then `http://localhost:9797` there) with `web = yes`.
 A loopback listener is still open to every local user and process, as `0.0.0.0` already is; there is no
 per-user access control.
+
+### Reading a device from another machine
+
+platmon-hub, a browser or the `platmon` command on another machine needs one of these. The API has no
+authentication, so each lets in only the machines that should read it. Hub takes plain `http://` addresses
+without credentials, so a proxy that asks for a password or serves HTTPS only does not work between Hub and
+a device.
+
+| Way | `[http] bind` on the device | Address in Hub | Suits |
+| --- | --- | --- | --- |
+| Firewall rule for the Hub | `0.0.0.0` | `http://<device-ip>:9797` | one trusted network |
+| VPN (WireGuard, Tailscale) | the device's VPN address | `http://<vpn-ip>:9797` | separate networks; the traffic is encrypted |
+| SSH tunnel | `127.0.0.1`, unchanged | `http://127.0.0.1:19801` | one or two devices |
+
+**Firewall rule.** Allow the reading machine first, then set `bind = 0.0.0.0` in `/etc/platmon/platmon.ini`
+and restart. The rule restricts only where ufw is active and denies incoming connections by default
+(`sudo ufw status verbose`); when you turn ufw on over SSH, allow SSH first.
+
+```sh
+sudo ufw allow from <hub-ip> to any port 9797 proto tcp
+sudo systemctl restart platmon
+```
+
+**VPN.** With the device's VPN address as `bind`, only that network reaches the port; the Hub's machine must
+be in it. `platmon` on the device then needs the address too (`platmon <vpn-ip>`). If the VPN is not up yet
+at boot, the service fails to listen and systemd tries again every 5 s until the address is there.
+
+**SSH tunnel.** On the Hub's machine, one tunnel and one local port per device, running for as long as Hub
+should read it:
+
+```sh
+ssh -N -L 19801:127.0.0.1:9797 user@device
+```
+
+For the web page in a browser, the same tunnel serves `http://localhost:19801`.
+
+### Names a request may use
 
 The service answers requests made to an address, to `localhost`, to the device's host name and to that name
 with `.local`. If you reach the device under another name (a DNS name such as `orin.lab.example`, or a
@@ -229,11 +271,12 @@ decides who gets through. See [Host header](../reference/api.md#host-header).
 ## Network troubleshooting
 
 The API has **no authentication**; expose it only to trusted networks.
-By default `[http] bind = 0.0.0.0` listens on all IPv4 interfaces
-on port 9797 (`ss -ltn` shows `0.0.0.0:9797`). For IPv6, set `bind = ::` (every IPv6 interface, `[::]:9797`),
+By default `[http] bind = 127.0.0.1` listens on port 9797 for this host only (`ss -ltn` shows
+`127.0.0.1:9797`); `bind = 0.0.0.0` listens on all IPv4 interfaces (`0.0.0.0:9797`).
+For IPv6, set `bind = ::` (every IPv6 interface, `[::]:9797`),
 `::1` or one of the device's IPv6 addresses, without brackets; the browser and Hub then use
 `http://[address]:9797/`. An IPv6 `bind` serves IPv6 only, on Linux and Windows alike (`IPV6_V6ONLY`): one
-listener serves one address family, so a device reached over both keeps `0.0.0.0` or uses `::` where its
+listener serves one address family, so a device reached over both uses `0.0.0.0`, or `::` where its
 clients have IPv6. A link-local address with a zone (`fe80::1%eth0`) is not taken. `platmon-server
 config-check` refuses a host name, a bracketed address or anything else that is not an IP address before
 the service is started.
@@ -242,8 +285,9 @@ If the device answers locally but another machine cannot connect,
 check in this order:
 
 1. **Local service and bind:** `curl -s localhost:9797/api/status`
-   and `ss -ltn` on the device. Check the configured port, especially
-   after an upgrade from a source config that used 8080.
+   and `ss -ltn` on the device. `127.0.0.1:9797` there is the default, which no other machine
+   reaches ([open it](#reading-a-device-from-another-machine)). Check the configured port,
+   especially after an upgrade from a source config that used 8080.
 2. **Host firewall and subnet:** allow inbound TCP only from a trusted
    subnet (example: `sudo ufw allow from 192.168.1.0/24 to any port 9797 proto tcp`,
    replacing the subnet to match your network). Confirm both hosts
@@ -256,7 +300,7 @@ If the device answers `421` with "Host ... is not this device's address or name"
 and the name does not: use the device's address or host name, or add the name to `[http] hosts`
 ([Choosing what is served](#choosing-what-is-served)).
 
-When `[http] bind` is `127.0.0.1`, remote access is intentionally
+When `[http] bind` is `127.0.0.1` (the default), remote access is intentionally
 blocked. If using Docker's host-network mode, changing the INI affects
 the host listener directly, not a Compose port mapping.
 

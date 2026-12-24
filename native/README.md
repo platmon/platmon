@@ -879,11 +879,12 @@ On `x86_64-pc-windows-msvc`:
   crash restarts it as `Restart=on-failure` does on Linux; the installer sets them itself. Not provided: a
   default configuration path. CI's smoke test creates and starts it, kills it and sees it restarted, stops it, and
   starts it with a configuration it refuses.
-- Exposure: as on Linux, the API has no authentication and `[http] bind` defaults to `0.0.0.0`, so a
-  service started with the defaults answers every host that can reach port 9797, with the host name, model
+- Exposure: as on Linux, the API has no authentication and `[http] bind` defaults to `127.0.0.1`
+  (up to 1.12.0 the built-in default was `0.0.0.0`; the shipped INI set `127.0.0.1`). With `bind = 0.0.0.0` a
+  service answers every host that can reach port 9797, with the host name, model
   and OS version among its data. Windows Defender Firewall asks only when an interactive program first
   listens; a service is not asked about, so its port is open or closed by the firewall's existing rules.
-  Set `bind = 127.0.0.1`, or allow the port only from trusted addresses
+  Keep `bind = 127.0.0.1`, or allow the port only from trusted addresses
   ([deployment](../docs/guides/deployment.md)).
 - Not shown in CI (a VM): a GPU or drive temperature, the CPU clock against Task Manager. Checked on a real
   PC since; not checked, as known gaps (more than 64 CPUs, a discrete GPU's temperature):

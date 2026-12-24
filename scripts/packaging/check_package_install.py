@@ -11,8 +11,9 @@ from pathlib import Path
 import subprocess
 import uuid
 
-NOTICE = ("platmon serves http://0.0.0.0:9797 (every IPv4 interface) without authentication.\n"
-          "To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon")
+NOTICE = ("platmon serves http://127.0.0.1:9797 without authentication.\n"
+          "Only this host can reach it. To read it from another machine (platmon-hub, a browser):\n"
+          "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine")
 
 
 def invoke(*args, success=True):
@@ -63,9 +64,16 @@ def inside(first, second):
     invoke("systemctl", "is-enabled", "platmon.service")
     custom = "[http]\nbind = 127.0.0.1\nport = 19797\n[history]\nenabled = no\n"
     ini.write_text(custom)
+    # An INI the upgrade replaces, as an untouched one from a release that listened on every interface.
+    ini.write_text("[http]\nbind = 0.0.0.0\n")
+    # confask: both packages ship the same INI, which dpkg otherwise leaves alone.
+    out = invoke("dpkg", "--force-confask,confnew", "-i", str(second))
+    assert "NOTICE: platmon now listens on 127.0.0.1 only (before: 0.0.0.0)" in out, out
+    invoke("dpkg", "--force-confold", "-i", str(first))
+    ini.write_text(custom)
     invoke("systemctl", "disable", "platmon.service")
     out = invoke("dpkg", "--force-confold", "-i", str(second), str(second_frontend))
-    assert "without authentication" not in out, out  # an upgrade does not repeat it
+    assert "without authentication" not in out and "NOTICE" not in out, out  # an upgrade does not repeat it
     assert ini.read_text() == custom
     assert invoke("dpkg-query", "-W", "-f=${Version}", "platmon") == second_version
     assert invoke("dpkg-query", "-W", "-f=${Version}", "platmon-frontend") == second_version
@@ -106,7 +114,7 @@ def inside(first, second):
     local.write_text("retained local command\n")
     out = invoke("dpkg", "--force-confold", "-i", str(first), str(first_frontend))
     assert ini.read_text() == custom and local.read_text() == "retained local command\n"
-    # a first installation again, of the kept INI: its address, and no advice for a loopback bind
+    # a first installation again, of the kept INI: its address, and no advice to restrict a loopback bind
     assert "platmon serves http://127.0.0.1:19797 without authentication." in out and "To restrict" not in out, out
     # Invalid configuration fails configure instead of silently starting with defaults.
     ini.write_text("[http]\nprot = 9797\n")

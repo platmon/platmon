@@ -6,6 +6,18 @@ API schema versions are independent of release versions.
 
 ## Unreleased
 
+- **The service listens on `127.0.0.1` by default on Linux too** (`[http] bind`, before `0.0.0.0`): a new
+  installation answers the device itself only, until it is opened. **An upgrade changes a device whose
+  `platmon.ini` was never edited, or has no `bind` line: platmon-hub, browsers and the `platmon` command on
+  other machines can no longer read it.** The package prints a notice when that happens. To open it again, set
+  `bind` and let only the reading machine reach the port, or use a VPN address or an SSH tunnel
+  (`docs/guides/deployment.md`, "Reading a device from another machine"). An edited `platmon.ini` with
+  `bind = 0.0.0.0` keeps it, and so does a source installation, whose file has that line; the Docker container
+  follows the checkout's `platmon.ini`. On Windows the shipped file already said `127.0.0.1`; deleting the line
+  there no longer opens the service.
+- **Docker:** `deploy/docker/compose.yaml` runs the container with `no-new-privileges`, without capabilities and
+  with a read-only root file system. The host's setuid programs, visible in the read-only mount of its root,
+  could otherwise have given a compromised server the container's root.
 - **Security: control characters in reported names** no longer reach the terminal. The `platmon` command (live
   view, `--once`, `measure`) and `/text` show each one as `?`, so a server the command reads, or a name on
   the device, cannot send the terminal an escape sequence. `/api/` answers are unchanged.
