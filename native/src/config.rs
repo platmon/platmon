@@ -19,7 +19,7 @@ const DEFAULTS: &[(&str, &[(&str, &str, Kind)])] = &[
     ("processes", &[("enabled", "no", Kind::Bool), ("interval", "5.0", Kind::Float), ("top", "10", Kind::Int),
                     ("power_estimate", "no", Kind::Bool)]),
     ("http", &[("enabled", "yes", Kind::Bool), ("bind", "127.0.0.1", Kind::Str), ("port", "9797", Kind::Int), ("web", "yes", Kind::Bool),
-               ("hosts", "", Kind::Str)]),
+               ("hubs", "", Kind::Str), ("hosts", "", Kind::Str)]),
     ("thresholds", &[("cpu", "80, 90", Kind::Str), ("gpu", "80, 90", Kind::Str), ("memory", "80, 90", Kind::Str),
                      ("filesystem", "80, 90", Kind::Str), ("temperature", "", Kind::Str), ("battery", "20, 10", Kind::Str),
                      ("wifi", "-70, -80", Kind::Str)]),
@@ -207,6 +207,8 @@ pub struct Config {
     pub targets: Vec<(String, u16)>,
     /// [http] hosts: the names a request's Host header may carry besides the device's own (parse_hosts)
     pub hosts: Vec<String>,
+    /// [http] hubs: the only other machines that may connect, every one when empty (parse_hubs)
+    pub hubs: Vec<std::net::IpAddr>,
 }
 
 impl Config {
@@ -386,6 +388,27 @@ pub fn parse_hosts(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// [http] hubs: the addresses of the machines that may read this device. An address that no other machine can
+/// have is refused: 0.0.0.0 there would read as "everyone", and this device itself is always let in.
+pub fn parse_hubs(text: &str) -> Result<Vec<std::net::IpAddr>, String> {
+    let mut out: Vec<std::net::IpAddr> = Vec::new();
+    for item in text.split(',').map(|t| t.trim_matches(crate::pystr::py_space)).filter(|t| !t.is_empty()) {
+        let ip = item.parse::<std::net::IpAddr>().map_err(|_| format!("{} is not an IP address", py_repr(item)))?.to_canonical();
+        if ip.is_unspecified() || ip.is_loopback() || ip.is_multicast() {
+            return Err(format!("{} is not another machine's address", ip));
+        }
+        if !out.contains(&ip) {
+            out.push(ip);
+        }
+    }
+    check_hub_count(&out)?;
+    Ok(out)
+}
+
+pub fn check_hub_count(hubs: &[std::net::IpAddr]) -> Result<(), String> {
+    if hubs.len() > 16 { Err("at most 16 addresses".into()) } else { Ok(()) }
+}
+
 /// [http] bind: an IPv4 or IPv6 address, as http::bind parses it; refuse here what it would refuse (a host name,
 /// an address in brackets or with a zone, an empty value) instead of letting the service fail.
 fn check_bind(text: &str) -> Result<(), String> {
@@ -420,8 +443,9 @@ pub fn load(path: Option<&str>, frontends: Option<&[&str]>) -> Result<Config, St
     levels(&ini, None)?;
     let targets = parse_targets(ini.get("probe", "targets").unwrap_or_default()).map_err(|e| format!("[probe] targets: {}", e))?;
     let hosts = parse_hosts(ini.get("http", "hosts").unwrap_or_default()).map_err(|e| format!("[http] hosts: {}", e))?;
+    let hubs = parse_hubs(ini.get("http", "hubs").unwrap_or_default()).map_err(|e| format!("[http] hubs: {}", e))?;
     check_bind(ini.get("http", "bind").unwrap_or_default())?;
-    let cfg = Config { ini, targets, hosts };
+    let cfg = Config { ini, targets, hosts, hubs };
     if !cfg.targets.is_empty() && cfg.targets.len() as f64 * cfg.float("probe", "timeout") >= cfg.float("probe", "interval") {
         return Err("[probe] interval must be longer than timeout × number of targets (they are probed one after another)".into());
     }
@@ -464,6 +488,18 @@ mod tests {
                      "192.0.2.1:1,192.0.2.1:1", &five] {
             assert!(parse_targets(text).is_err(), "{}", text); // names are never resolved; at most 4; no duplicates
         }
+    }
+
+    #[test]
+    fn parse_hubs_other_machines_addresses_only() {
+        let ip = |t: &str| t.parse::<std::net::IpAddr>().unwrap();
+        assert_eq!(parse_hubs(" 192.0.2.1, 2001:DB8::1,,192.0.2.1 ").unwrap(), [ip("192.0.2.1"), ip("2001:db8::1")]);
+        assert!(parse_hubs("").unwrap().is_empty());
+        for text in ["robot1", "192.0.2.0/24", "192.0.2.1:9797", "0.0.0.0", "::", "127.0.0.1", "::1", "224.0.0.1"] {
+            assert!(parse_hubs(text).is_err(), "{}", text);
+        }
+        let n = |n: usize| (1..=n).map(|i| format!("192.0.2.{}", i)).collect::<Vec<_>>().join(",");
+        assert!(parse_hubs(&n(16)).is_ok() && parse_hubs(&n(17)).is_err());
     }
 
     #[test]

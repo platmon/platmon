@@ -26,7 +26,8 @@
   event log (source platmon, event 1). Needs an administrator (the CI runner is one).
 - the zip's scripts, in a temporary folder laid out as the zip (package_windows.py's members), on the zip's
   port 9797: start.cmd serves; install-service.cmd installs the service "platmon" in %ProgramFiles%\\platmon,
-  which serves, then upgrades it keeping an edited platmon.ini; uninstall-service.cmd removes the service and
+  which serves, then upgrades it keeping an edited platmon.ini; platmon set hub and unset hub change that file and the
+  firewall rule platmon-hub and restart the service; uninstall-service.cmd removes the service and
   its files but platmon.ini. Skipped where port 9797, a "platmon" service or that folder is already there.
 - the installer (package_msi.py), built for VERSION and for the next patch release: msiexec installs the service
   (automatic, the guide's command line and recovery actions, the failure-actions flag), the event log source,
@@ -364,7 +365,26 @@ def zip_scripts(binary, check, sc):
         check("install-service.cmd again (upgrade)", r.returncode == 0 and "Keeping" in r.stdout
               and (dest / "platmon.ini").read_text().endswith("; edited\n") and bool(status) and status.get("ready") is True,
               r.stdout + json.dumps(status))
+        def command(*args):
+            return subprocess.run([str(dest / "platmon.exe"), *args], capture_output=True, encoding="utf-8", errors="replace",
+                                  timeout=4 * TIMEOUT)
+
+        def rule():  # not in the runner's language only: the rule's addresses, or nothing without one
+            return subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", "name=platmon-hub"], capture_output=True,
+                                  encoding="utf-8", errors="replace", timeout=TIMEOUT).stdout
+
+        r = command("set", "hub", "192.0.2.10", "192.0.2.11")
+        listed = command("get", "hub").stdout.split()
+        text = (dest / "platmon.ini").read_text()
+        check("platmon set hub", r.returncode == 0 and "is restarted and answers" in r.stdout and listed == ["192.0.2.10", "192.0.2.11"]
+              and "bind = 0.0.0.0\n" in text and text.endswith("; edited\n") and "192.0.2.11" in rule() and "9797" in rule(),
+              r.stdout + r.stderr + rule())
+        r = command("unset", "hub")
+        check("platmon unset hub", r.returncode == 0 and "bind = 127.0.0.1\n" in (dest / "platmon.ini").read_text()
+              and "192.0.2.1" not in rule() and bool(ready(port)), r.stdout + r.stderr + rule())
+        command("set", "hub", "192.0.2.10")  # its rule goes with the service
         r = script("uninstall-service.cmd")
+        check("uninstall-service.cmd: the firewall rule", "192.0.2.10" not in rule(), rule())
         check("uninstall-service.cmd", r.returncode == 0 and sc("query", "platmon").returncode != 0
               and get(port, "/api/status") == (None, None) and (dest / "platmon.ini").is_file()
               and sorted(p.name for p in dest.iterdir()) == ["platmon.ini"], r.stdout + sc("query", "platmon").stdout)

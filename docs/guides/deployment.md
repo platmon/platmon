@@ -7,8 +7,8 @@
 >   the container from its own build stage.
 > - `[http] bind` and `web` choose who can read it: this host only (the default), or other machines
 >   too, with or without the page ([Choosing what is served](#choosing-what-is-served)).
-> - platmon-hub on another machine needs the device opened to it: a firewall rule, a VPN address or an SSH
->   tunnel ([how](#reading-a-device-from-another-machine)).
+> - platmon-hub on another machine needs the device opened to it: `sudo platmon set hub <its address>`, a VPN
+>   address or an SSH tunnel ([how](#reading-a-device-from-another-machine)).
 > - CPU energy (RAPL) needs an opt-in permission step, with a side-channel risk to weigh first
 >   ([CPU energy](#cpu-energy-rapl)).
 > - Expose the unauthenticated API only to trusted networks. The repository ships a Dockerfile, not an
@@ -228,17 +228,37 @@ a device.
 
 | Way | `[http] bind` on the device | Address in Hub | Suits |
 | --- | --- | --- | --- |
-| Firewall rule for the Hub | `0.0.0.0` | `http://<device-ip>:9797` | one trusted network |
+| `platmon set hub` | `0.0.0.0`, set by the command | `http://<device-ip>:9797` | one trusted network |
 | VPN (WireGuard, Tailscale) | the device's VPN address | `http://<vpn-ip>:9797` | separate networks; the traffic is encrypted |
 | SSH tunnel | `127.0.0.1`, unchanged | `http://127.0.0.1:19801` | one or two devices |
 
-**Firewall rule.** Allow the reading machine first, then set `bind = 0.0.0.0` in `/etc/platmon/platmon.ini`
-and restart. The rule restricts only where ufw is active and denies incoming connections by default
-(`sudo ufw status verbose`); when you turn ufw on over SSH, allow SSH first.
+**`platmon set hub`.** On the device, name the machines that may read it by IP address:
 
 ```sh
-sudo ufw allow from <hub-ip> to any port 9797 proto tcp
-sudo systemctl restart platmon
+sudo platmon set hub 192.168.0.10                # add one, or several: set hub 192.168.0.10 192.168.0.11
+platmon get hub                                  # the addresses set
+sudo platmon unset hub 192.168.0.10              # take one back
+sudo platmon unset hub                           # take all back: this device only again
+```
+
+On Windows run the same without `sudo` in a terminal opened with *Run as administrator*. On a device without the
+`platmon` command (`--no-install-recommends`), the server has it: `sudo /usr/lib/platmon/platmon-server set hub ...`.
+
+The command writes `hubs` and, where the service listened on this device only, `bind` to `platmon.ini`, and restarts
+the service. The server then closes every connection from another address, whatever the firewall does; the
+device itself is always answered. A `bind` other than a loopback address stays as it is. Up to 16 addresses, all IPv4
+or all IPv6; upgrades keep them. Where ufw or firewalld is active (firewalld: its default zone), or on Windows, it
+also adds the firewall rule and `unset hub` removes it; after a change of `port`, run `set hub` again and
+remove the old port's rule yourself. Any program or browser on a machine you name can read the device. An
+address is not a proof of identity: on a network whose members you do not trust, use a VPN. Give the Hub's machine
+a fixed address (a DHCP reservation), or the device closes to it when the address changes.
+
+The same by hand, also for the Docker container, whose `platmon.ini` is the checkout's; restart afterwards:
+
+```ini
+[http]
+bind = 0.0.0.0
+hubs = 192.168.0.10, 192.168.0.11
 ```
 
 **VPN.** With the device's VPN address as `bind`, only that network reaches the port; the Hub's machine must
@@ -288,10 +308,10 @@ check in this order:
    and `ss -ltn` on the device. `127.0.0.1:9797` there is the default, which no other machine
    reaches ([open it](#reading-a-device-from-another-machine)). Check the configured port,
    especially after an upgrade from a source config that used 8080.
-2. **Host firewall and subnet:** allow inbound TCP only from a trusted
-   subnet (example: `sudo ufw allow from 192.168.1.0/24 to any port 9797 proto tcp`,
-   replacing the subnet to match your network). Confirm both hosts
-   have a route between them.
+2. **Hubs, host firewall and subnet:** with `hubs` set (`platmon get hub`), the service closes connections
+   from any other address: [add the machine](#reading-a-device-from-another-machine). Without it, allow
+   inbound TCP only from a trusted subnet (example: `sudo ufw allow from 192.168.1.0/24 to any port 9797
+   proto tcp`, replacing the subnet to match your network). Confirm both hosts have a route between them.
 3. **Network isolation:** an access point or switch may isolate clients
    despite a permissive firewall. Check the Wi-Fi/VLAN policy and
    network reachability.

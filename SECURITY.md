@@ -36,7 +36,8 @@ Do not test against devices you do not own or operate.
 ## What the service exposes
 
 The service answers HTTP `GET` only. No request changes the host, starts a collection or runs a command;
-settings come from `platmon.ini` alone.
+settings come from `platmon.ini` alone. `platmon set hub` and `unset hub`, run by an administrator on the device, edit
+that file, the host's firewall and restart the service.
 
 There is **no authentication and no TLS**. By default the service listens on `127.0.0.1:9797`,
 for programs and users of the device itself (up to 1.12.0 the Linux default was `0.0.0.0:9797`, every IPv4
@@ -83,10 +84,10 @@ Restrict who can reach the port instead ([below](#hardening)).
 ## Hardening
 
 - Keep the default `[http] bind = 127.0.0.1` where nothing else reads the device. Where something does, open
-  it to that machine only: a firewall rule, a VPN address or an SSH tunnel. See
+  it to that machine only: `platmon set hub <its address>`, a VPN address or an SSH tunnel. See
   [Reading a device from another machine](docs/guides/deployment.md#reading-a-device-from-another-machine).
 - Serve the API without the page: `[http] web = no`.
-- With any other `bind`, limit the port with the host's firewall, or put a reverse proxy
+- With any other `bind` and no `hubs`, limit the port with the host's firewall, or put a reverse proxy
   that adds TLS and authentication in front of a loopback listener.
 - Leave `[processes]` off unless the readers of the API may see process names.
 - Verify what you install: the APT key's fingerprint

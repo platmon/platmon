@@ -61,7 +61,10 @@ listen_notice() {
     echo "platmon serves http://$bind:$port$where without authentication."
     case $bind in
         127.* | ::1)
-            echo "Only this host can reach it. To read it from another machine (platmon-hub, a browser):"
+            hub=platmon
+            command -v platmon >/dev/null || hub=/opt/platmon/platmon-server
+            echo "Only this host can reach it. To let platmon-hub or a browser on another machine read it:"
+            echo "  sudo $hub set hub <that machine's IP address>"
             echo "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine" ;;
         *) echo "To restrict it, set [http] bind in $config and restart: systemctl restart platmon" ;;
     esac
