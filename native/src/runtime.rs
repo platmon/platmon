@@ -408,7 +408,7 @@ fn sensor_values(stats: &Value) -> Vec<(String, &Value)> {
         }
     }
     for kind in ["gpu", "npu"] {
-        for field in ["usage", "freq", "max_freq", "power", "power_limit"] { // the power fields: the NVIDIA gpu entry only
+        for field in crate::collect::ACCEL_FIELDS {
             if let Some(v) = stats.get(kind).and_then(|g| g.get(field)) {
                 out.push((metadata::pointer(&[kind, field]), v));
             }
@@ -465,7 +465,7 @@ fn check(stats: &mut Value, sensors: &Value, required: &Value, passive: &Value, 
             continue; // never published: no pointer to nothing, nor a non-standard one
         };
         let span = info.get("span").and_then(valid).filter(|_| same_clock && is_number(value));
-        // a value held from another group's read (a battery's, battery_power.rs): no read of this collection
+        // a value held from a read outside this collection (a battery's, battery_power.rs; a slow nvidia-smi's, nvidia.rs)
         let held = info.get("held") == Some(&Value::Bool(true));
         if is_number(value) && span.is_none() && !held {
             problems.push("a value without a valid read".into());

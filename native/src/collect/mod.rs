@@ -148,6 +148,9 @@ impl Collected {
     }
 }
 
+/// The gpu and npu entries' values with a read record (those an entry has).
+pub const ACCEL_FIELDS: [&str; 7] = ["usage", "freq", "max_freq", "power", "power_limit", "memory_used", "memory_total"];
+
 /// core.sensor_entries: {JSON Pointer: metadata} for the sensor values in the final stats, from the groups
 /// named temperature, power, fans, cpu_frequency, gpu and npu (those given); fan_ids: each fan's id, in order.
 pub fn sensor_entries(stats: &Value, fan_ids: &[u64], groups: &[&Group]) -> Vec<(String, Value)> {
@@ -184,7 +187,7 @@ pub fn sensor_entries(stats: &Value, fan_ids: &[u64], groups: &[&Group]) -> Vec<
     }
     for kind in ["gpu", "npu"] {
         if let Some(v @ Value::Obj(_)) = stats.get(kind) {
-            for field in ["usage", "freq", "max_freq"] {
+            for field in ACCEL_FIELDS {
                 if v.contains(field) {
                     add(pointer(&[kind, field]), v.get(field), kind, Slot::Key(field.into()));
                 }

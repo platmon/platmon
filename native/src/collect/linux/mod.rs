@@ -89,6 +89,12 @@ impl Collector {
                     disks: passive[1].then(|| passive::Disks::new(Some(max_gap))), pressure: passive[2], logged: Vec::new() }
     }
 
+    /// Waits longer for commands a collection asks for (nvidia-smi): the script mode, whose answers must not
+    /// depend on the machine's load.
+    pub fn wait_for(&mut self, wait: std::time::Duration) {
+        self.gpu.wait_for(wait);
+    }
+
     /// collect_recorded(cpu, logged, clock, network, disk_io, pressure, gpu, npu), wired as the service does
     /// by default.
     pub fn collect(&mut self) -> Result<Collected, String> {
@@ -114,8 +120,16 @@ impl Collector {
         }
         stats.set("fans", fans_value(&fans));
         if stats.get("gpu").map_or(true, Value::is_null) {
-            let v = self.gpu.sample(&mut g.gpu);
-            stats.set("gpu", v.into());
+            let gpus = self.gpu.sample_all(&mut g.gpu, &mut g.temperature);
+            stats.set("gpu", gpus.first.into());
+            if !gpus.all.is_empty() {
+                stats.set("gpus", Value::Arr(gpus.all));
+            }
+            if let Some(table @ Value::Obj(_)) = stats.get_mut("temperature") {
+                for (k, v) in gpus.temperatures {
+                    table.set(&k, v);
+                }
+            }
         }
         let v = self.npu.sample(&mut g.npu);
         stats.set("npu", v.into());

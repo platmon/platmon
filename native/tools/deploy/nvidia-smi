@@ -1,4 +1,4 @@
 #!/bin/sh
-# platmon candidate check: a fake nvidia-smi, slow (0.3 s of the 0.5 s timeout) and well formed.
+# platmon candidate check: a fake nvidia-smi, slow (0.3 s of the 2 s timeout) and well formed.
 sleep 0.3
-echo "GPU-candidate-check, 10, 1410, 1980"
+echo "GPU-candidate-check, Fake GPU, 10, 1410, 1980, 20, 170, 512, 8192, 40"
