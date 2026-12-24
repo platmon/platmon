@@ -66,7 +66,8 @@ def inside(first, second):
     ini.write_text(custom)
     # An INI the upgrade replaces, as an untouched one from a release that listened on every interface.
     ini.write_text("[http]\nbind = 0.0.0.0\n")
-    out = invoke("dpkg", "--force-confnew", "-i", str(second))
+    # confask: both packages ship the same INI, which dpkg otherwise leaves alone.
+    out = invoke("dpkg", "--force-confask,confnew", "-i", str(second))
     assert "NOTICE: platmon now listens on 127.0.0.1 only (before: 0.0.0.0)" in out, out
     invoke("dpkg", "--force-confold", "-i", str(first))
     ini.write_text(custom)
