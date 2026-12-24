@@ -126,14 +126,14 @@ const history = {retention_s: 600, series: {
           assert.equal(await page.locator('#system-hostname').innerText(), bad);
           assert.equal(await page.locator('#system-hostname img').count(), 0);
           assert.equal(await page.locator('#history-panel').isVisible(), false);
-          const before = [counts['/api/observations'], counts['/api/history']];
+          const before = counts['/api/history'];
           await page.waitForTimeout(1100);
-          assert.deepEqual([counts['/api/observations'], counts['/api/history']], before);
+          assert.equal(counts['/api/history'], before);
           assert.equal(new URL(page.url()).hash, '#system');
           await page.reload();
           await page.waitForFunction(() => document.querySelector('#system-os').textContent === 'Ubuntu 22.04.5 LTS');
           assert(await page.locator('#panel-system').isVisible());
-          assert.deepEqual([counts['/api/observations'], counts['/api/history']], before, 'restoring System does not request optional endpoints');
+          assert.equal(counts['/api/history'], before, 'restoring System does not request history');
           const bounds = await page.locator('#tab-system').boundingBox();
           assert(bounds.x >= 0 && bounds.x + bounds.width <= width, 'restored tab is visible without horizontal scrolling');
         }

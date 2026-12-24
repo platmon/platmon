@@ -50,11 +50,6 @@ const uptimeText = seconds => {
 
 const TABS = ['overview', 'resources', 'network', 'storage', 'thermal', 'power', 'system'];
 let activeTab = 'overview', latestStats = null;
-// The views whose cards come from /api/observations. A view holding such a card must be listed here, or
-// the page never asks for them while that view is open and the card stays empty: the fetch is gated on
-// the view so a view that shows none costs no request (see pollObs).
-const OBS_TABS = ['network', 'storage', 'power'];
-const wantsObs = () => OBS_TABS.includes(activeTab);
 const visible = () => document.visibilityState === 'visible';
 function activateTab(tab, save = true) {
   if (!TABS.includes(tab)) return;
@@ -124,13 +119,13 @@ function diskRows(s) {
     }), 560) : '';
 }
 
-// Low-frequency groups (/api/observations) change on their own cadence: asked for at most every 10 s, only
-// while a view needs them, on the same 1 s timer as the age display; a 404 is not asked again.
+// Low-frequency groups (/api/observations) change on their own cadence: asked for at most every 10 s, on every
+// view since Needs attention and the tabs' dots read them (as the terminal and the tray do), on the same 1 s timer as the age display; a 404 is not asked again.
 // Their age is the server's data_age_ms plus browser time since that answer, like the sample age.
 let obs = null, obsAt = 0, obsAsked = -Infinity, obsSupported = true, obsRequest = null;
 async function pollObs() {
   const now = performance.now();
-  if (obsRequest || !obsSupported || !visible() || !wantsObs() || now - obsAsked < 10000) return;
+  if (obsRequest || !obsSupported || !visible() || now - obsAsked < 10000) return;
   obsAsked = now;
   const ctl = obsRequest = new AbortController(), mine = epoch;
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -483,14 +478,14 @@ function alertsOf(s) {
     const lv = level(value, LIMITS.temperature);
     if (lv !== 'ok') alerts.push({lv, tab: 'thermal', name, value: value.toFixed(1) + ' °C'});
   }
-  // other filesystems, from the storage observation when the Storage view fetched it; the root card covers /
+  // other filesystems, from the storage observation while it is current; the root card covers /
   const storage = obs && obs.groups && obs.groups.storage;
   const fsData = storage && storage.observation && !observationStale(storage) ? storage.data : null;
   for (const f of listOf(fsData, 'filesystems')) {
     const lv = f.total_bytes && !f.mount_points.some(p => p.path === '/') ? level(fsPct(f), LIMITS.filesystem) : 'ok';
     if (lv !== 'ok') alerts.push({lv, tab: 'storage', name: f.mount_points[0].path, value: fsPct(f).toFixed(0) + ' %'});
   }
-  // the batteries' charge and connected Wi-Fi signals, when their views fetched a current observation
+  // the batteries' charge and connected Wi-Fi signals, from current observations
   const current = name => { const g = obs && obs.groups && obs.groups[name]; return g && g.observation && !observationStale(g) ? g.data : null; };
   for (const b of listOf(current('battery'), 'batteries')) {
     const lv = b.present !== false && Number.isFinite(b.percent) ? levelOf('battery', b.percent) : 'ok';
