@@ -40,6 +40,11 @@ API schema versions are independent of release versions.
   that platmon does not keep it awake.
 - The NVIDIA GPU's `power` and `power_limit` have the `sensor_meta` records 1.12.0 described. Without them, every
   snapshot of such a device counted its data age from the start of the collection.
+- **More of what is collected is shown.** The web page, the terminal client and `/text` show GPU memory, GPU power
+  and its limit, the energy totals in Wh, every GPU of a device that has several, and the busiest processes where
+  `[processes]` is enabled.
+- **Prometheus exporter:** GPU power, power limit, memory and energy, the rails' energy
+  (`platmon_energy_joules_total`), and the other GPUs with a `gpu` label. Existing series keep their labels.
 
 ## 1.12.0 — 2026-12-20
 

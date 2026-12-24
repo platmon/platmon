@@ -141,8 +141,10 @@ Cost, one observation on a Jetson Orin Nano with about 300 processes: about 8.4 
 
 ## Where it is shown
 
-The JSON API only, at `/api/observations` and in replay (`/api/observation-samples?group=processes`). The
-web page, `/text` and the `platmon` command do not show it yet. Not in `/api/history`: process ids come and
+Where the group is enabled: the **Resources** view of the web page (every listed process) and of the `platmon`
+command, and `/text` and `platmon --once` (both the first 12), with the estimated watts where
+`power_estimate` is on. The JSON API has it at `/api/observations` and in replay
+(`/api/observation-samples?group=processes`). Not in `/api/history`: process ids come and
 go, and the history's series slots are already full on some hosts.
 
 platmon-hub 1.2.0 shows the group in a node's detail while it is current (counts and a table of the listed

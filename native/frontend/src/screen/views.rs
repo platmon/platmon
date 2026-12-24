@@ -6,7 +6,7 @@ use super::format::{add, chars, clip, dict, g, isnum, items, list, meter, mhz, n
 use super::spec::{col, label, level, level_of, pair, spec, tone, Limits};
 use super::{MAX_ROWS, Status};
 use crate::json::Value;
-use crate::render::{cpu_note, f, group, pad_right, per_s, rate_reason, s};
+use crate::render::{cpu_note, energy, f, gpus, group, pad_right, per_s, process_counts, process_watts, rate_reason, s, watt_hours, PROCESS_ROWS};
 use std::collections::HashMap;
 fn busiest_first<'a>(interfaces: &'a [Value], traffic: &HashMap<String, f64>) -> Vec<&'a Value> {
     let busy = |i: &Value| -> f64 {
@@ -213,14 +213,19 @@ pub(super) fn body_resources(v: &View) -> Vec<String> {
     if !note.is_empty() {
         body.push(st.p(&format!("  {}", note), &["muted"]));
     }
-    let (gpu, npu) = (s_.get("gpu"), s_.get("npu"));
-    if t(gpu) || t(npu) {
+    let (cards, npu) = (gpus(s_), s_.get("npu"));
+    if !cards.is_empty() || t(npu) {
         body.extend([String::new(), v.title("ACCELERATORS", "")]);
-        if t(gpu) {
-            let g = gpu.unwrap();
-            let detail = if t(g.get("freq")) && t(g.get("max_freq")) { format!("{} / {}", f(n(&g["freq"]) / 1e6, 0), mhz(g.get("max_freq"))) }
+        for (label, g) in &cards {
+            let clocks = if t(g.get("freq")) && t(g.get("max_freq")) { format!("{} / {}", f(n(&g["freq"]) / 1e6, 0), mhz(g.get("max_freq"))) }
                          else { mhz(g.get("freq")) };
-            body.push(v.meter4("GPU", usage_of(g), v.lim.get("gpu"), &detail));
+            let name = if cards.len() > 1 { ["name", "driver"].iter().find_map(|k| g.get(k).filter(|x| t(Some(x)))).map(s) } else { None };
+            let detail = [Some(clocks).filter(|c| !c.is_empty()), name].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+            body.push(v.meter4(label, usage_of(g), v.lim.get("gpu"), &detail));
+            if let (Some(used), Some(total)) = (g.get("memory_used").filter(|x| isnum(x)), g.get("memory_total").filter(|x| t(Some(x)))) {
+                // no levels: a program that fills the GPU's memory is not by itself a problem
+                body.push(v.meter4(" MEM", Some(100.0 * n(used) / n(total)), None, &format!("{} / {}", size(n(used)), size(n(total)))));
+            }
         }
         if t(npu) {
             let x = npu.unwrap();
@@ -244,7 +249,37 @@ pub(super) fn body_resources(v: &View) -> Vec<String> {
             body.push(st.p(&format!("    {}", pad_right(name, 10)), &["muted"]) + &format!("{}{} %", f(n(&r["some"]["avg10"]), 1), full));
         }
     }
+    body.extend(processes(v));
     body
+}
+
+/// The processes observation ([processes] enabled), in the server's order: by CPU, then by memory.
+fn processes(v: &View) -> Vec<String> {
+    let Some((data, o)) = group(v.obs, "processes") else { return vec![] };
+    let rows: Vec<&Value> = list(data.get("processes")).iter().collect();
+    if rows.is_empty() { return vec![] }
+    let shown = &rows[..rows.len().min(PROCESS_ROWS)];
+    let estimate = t(data.get("power_estimate"));
+    let mut columns = vec![(10, "CPU"), (9, "RAM")];
+    if estimate { columns.push((10, "EST. W")) }
+    columns.push((9, "PID"));
+    let widths = detail_widths(v.width, shown, &columns.iter().map(|(w, _)| *w).collect::<Vec<_>>());
+    let stale = stale_text(Some(o));
+    let right = [Some(process_counts(data)), Some("% of one core".into()), Some(stale).filter(|x| !x.is_empty())];
+    let head: Vec<String> = std::iter::once(String::new()).chain(columns.iter().map(|(_, c)| c.to_string())).collect();
+    let mut out = vec![String::new(), v.title("PROCESSES", &right.into_iter().flatten().collect::<Vec<_>>().join(" · ")),
+                       v.row(&widths, &head, &["muted"; 5])];
+    for p in shown {
+        let cpu = p.get("cpu_percent").filter(|c| isnum(c)).map_or("n/a".into(), |c| format!("{} %", f(n(c), 1)));
+        let mut cells = vec![format!("    {}", s(&p["name"])), cpu, size(n(&p["rss_bytes"]))];
+        if estimate { cells.push(process_watts(data, p.get("pid")).map_or("n/a".into(), |w| f(w, 2))) }
+        cells.push(s(&p["pid"]));
+        out.push(v.row(&widths, &cells, &["", "", "", "muted", "muted"]));
+    }
+    if rows.len() > shown.len() {
+        out.push(v.st.p(&format!("    +{} more processes (all in /api/observations)", rows.len() - shown.len()), &["muted"]));
+    }
+    out
 }
 
 fn wifi_signal(i: &Value) -> (String, Vec<String>) {
@@ -422,11 +457,15 @@ pub(super) fn body_power(v: &View) -> Vec<String> {
     let battery = group(v.obs, "battery");
     let cells = battery.map_or(&[][..], |(d, _)| list(d.get("batteries")));
     let supplies = battery.map_or(&[][..], |(d, _)| list(d.get("external")));
-    if power.is_empty() && fans.is_empty() && cells.is_empty() && supplies.is_empty() {
+    let cards: Vec<(String, &Value)> = gpus(v.s).into_iter().filter(|(_, g)| g.get("power").is_some_and(isnum)).collect();
+    if power.is_empty() && cards.is_empty() && fans.is_empty() && cells.is_empty() && supplies.is_empty() {
         return v.empty("No power rail, fan or battery readings · this board reports none");
     }
     let mode = if t(v.s.get("power_mode")) { format!("mode {}", s(&v.s["power_mode"])) } else { String::new() };
     let mut body = Vec::new();
+    // the running totals (Wh) beside the watts, since the service started reading each value
+    let used = |e: Option<String>| e.map_or(String::new(), |e| st.p(&pad(&e, 12, true), &["muted"]));
+    let totals = v.s.get("energy");
     if !power.is_empty() {
         body.push(v.title("POWER RAILS", &mode));
         // only `input` readings add up (power_scope, docs/reference/api.md): a component rail is inside one; where
@@ -436,26 +475,39 @@ pub(super) fn body_power(v: &View) -> Vec<String> {
             Some(Value::Obj(m)) => m.iter().find(|(x, _)| x == k).and_then(|(_, v)| match v { Value::Str(x) => Some(x.clone()), _ => None }),
             _ => ["VDD_IN", "POM_5V_IN"].iter().any(|r| k == *r || k.starts_with(&format!("{r} ("))).then(|| "input".to_string()),
         };
-        let inputs: Vec<f64> = power.iter().filter(|(k, _)| scope_of(k).as_deref() == Some("input")).map(|(_, p)| n(p)).collect();
+        let inputs: Vec<&(String, Value)> = power.iter().filter(|(k, _)| scope_of(k).as_deref() == Some("input")).collect();
         let known = power.iter().any(|(k, _)| scope_of(k).is_some());
         let total = match () {
             _ if power.len() < 2 => None,
-            _ if !inputs.is_empty() => Some(("total input", inputs.iter().sum::<f64>())),
+            _ if !inputs.is_empty() => Some(("total input", inputs)),
             _ if known => None,
-            _ => Some(("sum of rails", power.iter().map(|(_, p)| n(p)).sum::<f64>())),
+            _ => Some(("sum of rails", power.iter().collect())),
         };
         let name_w = power.iter().map(|(k, _)| k.chars().count()).chain(["sum of rails".len()]).max().unwrap() + 2;
         for (k, p) in power {
-            body.push(st.p(&format!("    {}", pad_right(k, name_w)), &["muted"]) + &format!("{:6.2} W", n(p)));
+            body.push(st.p(&format!("    {}", pad_right(k, name_w)), &["muted"]) + &format!("{:6.2} W", n(p))
+                      + &used(energy(totals.and_then(|e| e.get(k)))));
         }
-        if let Some((label, watts)) = total {
+        if let Some((label, rails)) = total {
+            let watts: f64 = rails.iter().map(|(_, p)| n(p)).sum();
+            let joules: Option<f64> = rails.iter().map(|(k, _)| totals.and_then(|e| e.get(k)).and_then(|e| e.get("joules")).map(n)).sum();
             body.push(st.p(&format!("    {}", st.rule.repeat(name_w + 8)), &["muted"]));
-            body.push(st.p(&format!("    {}", pad_right(label, name_w)), &["muted"]) + &st.p(&format!("{:6.2} W", watts), &["bold"]));
+            body.push(st.p(&format!("    {}", pad_right(label, name_w)), &["muted"]) + &st.p(&format!("{:6.2} W", watts), &["bold"])
+                      + &used(joules.map(watt_hours)));
+        }
+    }
+    if !cards.is_empty() { // beside the rails, not added to them: whether an input includes the GPU is not known
+        if !body.is_empty() { body.push(String::new()) }
+        body.push(v.title("GPU POWER", if power.is_empty() { &mode } else { "" }));
+        for (label, g) in &cards {
+            let limit = g.get("power_limit").filter(|x| isnum(x)).map_or(String::new(), |l| st.p(&format!("  of {} W", f(n(l), 0)), &["muted"]));
+            body.push(clip(st, &(st.p(&format!("    {}", pad_right(label, 6)), &["muted"]) + &format!("{:6.2} W", n(&g["power"])) + &limit
+                                 + &used(energy(g.get("energy")))), v.width));
         }
     }
     if !fans.is_empty() {
         if !body.is_empty() { body.push(String::new()) }
-        body.push(v.title("FANS", if power.is_empty() { &mode } else { "" }));
+        body.push(v.title("FANS", if power.is_empty() && cards.is_empty() { &mode } else { "" }));
         let name_w = fans.iter().map(|fan| s(&fan["name"]).chars().count()).max().unwrap() + 2;
         for fan in fans {
             let rpm = fan.get("rpm").filter(|r| !r.is_null());

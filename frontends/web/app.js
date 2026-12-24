@@ -42,6 +42,11 @@ const bar = (pct, limits, ticks = true, lv = limits ? level(pct, limits) : 'ok')
   (limits && ticks ? limits.map(t => `<span style="left:${t}%"></span>`).join('') : '') + '</div>';
 const meter = (label, text, pct, limits) =>
   `<div class="meter"><div class="meter-head"><span>${label}</span><span>${text}</span></div>${bar(pct, limits)}</div>`;
+// the GPUs to show, labelled: gpu alone as GPU, or every one of gpus as GPU0, GPU1, ... (the first one from gpu, which also
+// has its energy), as native/shared/src/render.rs
+const gpusOf = s => Array.isArray(s.gpus) && s.gpus.length > 1 && s.gpu ? s.gpus.map((g, i) => ['GPU' + i, i ? g : s.gpu])
+  : s.gpu ? [['GPU', s.gpu]] : [];
+const wattHours = joules => joules >= 3.6e6 ? (joules / 3.6e6).toFixed(2) + ' kWh' : (joules / 3600).toFixed(joules < 36000 ? 2 : 1) + ' Wh';
 const mhz = hz => hz ? (hz / 1e6).toFixed(0) + ' MHz' : '';
 const uptimeText = seconds => {
   const up = Math.floor(seconds);
@@ -546,16 +551,33 @@ function renderResources(s) {
     `<strong class="${textLevel(level(c.usage, LIMITS.cpu))}">${c.usage.toFixed(1)} %</strong>` +
     bar(c.usage, LIMITS.cpu, false) + (same ? '' : `<span>${mhz(c.freq) || '&nbsp;'}</span>`) + '</div>').join('') + '</div>' : '') +
     (note ? `<div class="muted">${esc(note)}</div>` : '');
-  const m = s.memory, g = s.gpu, n = s.npu;
+  const m = s.memory, gpus = gpusOf(s), n = s.npu;
   // the NPU has no levels in [thresholds], so its bar carries none either
-  const load = (a, label) => meter(label, (a.usage == null ? 'no load reading' : a.usage.toFixed(1) + ' %') +
+  const load = (a, label, limits, name) => meter(label + (name ? ' ' + muted(esc(name)) : ''), (a.usage == null ? 'no load reading' : a.usage.toFixed(1) + ' %') +
     (a.freq ? ' · ' + (a.max_freq ? `${(a.freq / 1e6).toFixed(0)} / ${mhz(a.max_freq)}` : mhz(a.freq)) : ''),
-    a.usage == null ? 0 : a.usage, label === 'GPU' ? LIMITS.gpu : null);
+    a.usage == null ? 0 : a.usage, limits);
+  // no levels on a GPU's memory: a program that fills it is not by itself a problem
+  const memory = (g, label) => Number.isFinite(g.memory_used) && g.memory_total ? meter(label + ' memory',
+    `${size(g.memory_used)} / ${size(g.memory_total)}`, pctOf(g.memory_used, g.memory_total), null) : '';
   $('res').innerHTML = '<div class="meters">' +
-    (g ? load(g, 'GPU') : '') + (n ? load(n, 'NPU') : '') +
+    gpus.map(([label, g]) => load(g, label, LIMITS.gpu, gpus.length > 1 ? g.name || g.driver : g.name) + memory(g, label)).join('') +
+    (n ? load(n, 'NPU', null) : '') +
     meter('RAM', `${size(m.used)} / ${size(m.total)}`, pctOf(m.used, m.total), LIMITS.memory) +
     (m.swap_total ? meter('Swap', `${size(m.swap_used)} / ${size(m.swap_total)}`, pctOf(m.swap_used, m.swap_total), LIMITS.memory) : '') + '</div>';
   $('psi').innerHTML = psiRows(s);
+}
+// the busiest processes ([processes] enabled), in the server's order: by CPU, then by memory
+function processRows() {
+  const g = obs && obs.groups && obs.groups.processes, d = g && g.observation && g.data;
+  const items = listOf(d, 'processes');
+  $('proc-cap').textContent = items.length ? [d.total != null && d.total + ' total', d.running != null && d.running + ' running',
+    d.scope === 'container' && 'this container only', ''].filter(x => x !== false).join(' · ') : '';
+  if (!items.length) return '';
+  const watts = d.power_estimate ? new Map(listOf(d.power_estimate, 'processes').map(p => [p.pid, p.watts])) : null;
+  return table('minmax(0, 1fr) 80px 70px' + (watts ? ' 80px' : '') + ' 70px', ['Name', 'CPU', 'RAM', ...watts ? ['Est. W'] : [], 'PID'], items.map(p =>
+    tr([esc(p.name) + (p.unit ? ' ' + muted(esc(p.unit)) : ''), Number.isFinite(p.cpu_percent) ? p.cpu_percent.toFixed(1) + ' %' : muted('n/a'),
+      size(p.rss_bytes), ...watts ? [Number.isFinite(watts.get(p.pid)) ? watts.get(p.pid).toFixed(2) : muted('n/a')] : [], muted(p.pid)]))) +
+    '<p class="note">CPU in % of one core' + (watts ? ' · watts are an experimental estimate from the CPU time' : '') + '</p>';
 }
 // in the server's order, as the history below and the terminal: a sensor keeps its line as temperatures cross
 function renderThermal(s) {
@@ -574,13 +596,20 @@ function renderPower(s) {
   const scopeOf = k => s.power_scope ? s.power_scope[k] : /^(VDD_IN|POM_5V_IN)( \(|$)/.test(k) ? 'input' : null;
   const inputs = rails.filter(([k]) => scopeOf(k) === 'input'), known = rails.some(([k]) => scopeOf(k) != null);
   const total = rails.length < 2 ? null : inputs.length ? ['Total input', inputs] : known ? null : ['Sum of rails', rails];
-  const sum = total ? `<div class="kv sum"><span>${total[0]}</span><span><b>${total[1].reduce((a, [, v]) => a + v, 0).toFixed(2)} W</b></span></div>` : '';
+  // the running totals (Wh) beside the watts, since the service started reading each value
+  const joules = k => s.energy && s.energy[k] ? s.energy[k].joules : NaN;
+  const used = j => Number.isFinite(j) ? ' ' + muted('· ' + wattHours(j)) : '';
+  const sum = total ? `<div class="kv sum"><span>${total[0]}</span><span><b>${total[1].reduce((a, [, v]) => a + v, 0).toFixed(2)} W</b>` +
+    `${used(total[1].reduce((a, [k]) => a + joules(k), 0))}</span></div>` : '';
+  // beside the rails, not added to them: whether an input includes the GPU is not known
+  const gpus = gpusOf(s).filter(([, g]) => Number.isFinite(g.power)).map(([label, g]) => kv(label, g.power.toFixed(2) + ' W' +
+    (Number.isFinite(g.power_limit) ? ' ' + muted(`of ${g.power_limit.toFixed(0)} W`) : '') + used(g.energy ? g.energy.joules : NaN))).join('');
   // a fan with a duty gets its bar (grey: a duty has no level), its speed beside it
   const fan = f => f.percent !== null ? meter('Fan ' + esc(f.name), [f.rpm !== null && f.rpm + ' rpm', f.percent + ' %'].filter(Boolean).join(' · '), f.percent, null)
     : kv('Fan ' + esc(f.name), f.rpm !== null ? f.rpm + ' rpm' : 'n/a');
-  const rows = rails.map(([k, v]) => kv(esc(k), v.toFixed(2) + ' W')).join('') + sum + s.fans.map(fan).join('');
+  const rows = rails.map(([k, v]) => kv(esc(k), v.toFixed(2) + ' W' + used(joules(k)))).join('') + sum + gpus + s.fans.map(fan).join('');
   $('pwr-cap').innerHTML = s.power_mode ? `<span class="chip">MODE ${esc(s.power_mode)}</span>` : '';
-  $('pwr').innerHTML = rows || (s.power_mode ? '<p class="muted">No power rails or fans reported.</p>' : '');
+  $('pwr').innerHTML = rows + (/Wh</.test(rows) ? '<p class="note">Wh: energy since the service started reading each value</p>' : '') || (s.power_mode ? '<p class="muted">No power rails or fans reported.</p>' : '');
 }
 function renderSystem(s) {
   const sys = s.system || {};
@@ -617,6 +646,7 @@ function renderActive() {
 }
 function renderObservations() {
   if (!visible()) return;
+  if (activeTab === 'resources') $('proc').innerHTML = processRows();
   if (activeTab === 'storage') $('sto').innerHTML = storageRows();
   if (activeTab === 'network') { $('wifi').innerHTML = wifiRows(); $('probe').innerHTML = probeRows(); }
   if (activeTab === 'power') $('batt').innerHTML = batteryRows();

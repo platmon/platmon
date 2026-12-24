@@ -72,6 +72,10 @@ fn gib(b: f64) -> String {
     format!("{}G", f(b / 1073741824.0, 1))
 }
 
+fn known<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+    v.get(k).filter(|x| !x.is_null())
+}
+
 fn system_line(system: Option<&Value>) -> String {
     let Some(Value::Obj(items)) = system else { return String::new() };
     let label = |k: &str| match k { "os" | "arch" => String::new(), "kernel" => "kernel ".into(), "hostname" => "host ".into(),
@@ -228,6 +232,58 @@ pub fn group<'a>(obs: Option<&'a Value>, name: &str) -> Option<(&'a Value, &'a V
 fn age(o: &Value) -> R<String> {
     Ok(format!("observed {} s ago{}", f(num(key(o, "data_age_ms")?)? / 1000.0, 0),
                if truthy(o.get("stale")) { " (not current)" } else { "" }))
+}
+
+/// The GPUs to show with their labels: `gpu` alone as "GPU", or every one of `gpus` as "GPU0", "GPU1", ...
+pub fn gpus(st: &Value) -> Vec<(String, &Value)> {
+    match (st.get("gpus"), st.get("gpu")) {
+        (Some(Value::Arr(all)), Some(first)) if all.len() > 1 => // the first one from `gpu`, which also has its energy
+            all.iter().enumerate().map(|(i, g)| (format!("GPU{}", i), if i == 0 { first } else { g })).collect(),
+        (_, Some(g @ Value::Obj(_))) => vec![("GPU".into(), g)],
+        _ => vec![],
+    }
+}
+
+/// An energy total ({"joules": ...}, docs/reference/api.md, Energy) in Wh, or kWh from 1000 Wh.
+pub fn energy(e: Option<&Value>) -> Option<String> {
+    e.and_then(|e| e.get("joules")).and_then(|j| num(j).ok()).map(watt_hours)
+}
+
+pub fn watt_hours(joules: f64) -> String {
+    match joules / 3600.0 {
+        wh if wh >= 1000.0 => format!("{} kWh", f(wh / 1000.0, 2)),
+        wh => format!("{} Wh", f(wh, if wh < 10.0 { 2 } else { 1 })),
+    }
+}
+
+/// "512 total, 1 running" of a processes observation, and whose they are when not the host's.
+pub fn process_counts(data: &Value) -> String {
+    let count = |k: &str| data.get(k).filter(|v| !v.is_null()).map(|v| format!("{} {}", s(v), k));
+    let scope = (data.get("scope") == Some(&Value::from("container"))).then(|| "this container only".to_string());
+    [count("total"), count("running"), scope].into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The rows /text and the terminal client list of the processes group; /api/observations has them all.
+pub const PROCESS_ROWS: usize = 12;
+
+/// The estimated watts of a listed process ([processes] power_estimate), None without an estimate.
+pub fn process_watts(data: &Value, pid: Option<&Value>) -> Option<f64> {
+    let Some(Value::Arr(rows)) = data.get("power_estimate").and_then(|e| e.get("processes")) else { return None };
+    rows.iter().find(|r| r.get("pid") == pid).and_then(|r| r.get("watts")).and_then(|w| num(w).ok())
+}
+
+fn process_lines(obs: Option<&Value>) -> R<Vec<String>> {
+    let Some((data, o)) = group(obs, "processes") else { return Ok(vec![]) };
+    let Some(Value::Arr(rows)) = data.get("processes").filter(|v| truthy(Some(v))) else { return Ok(vec![]) };
+    let mut out = vec![format!("PROC  {}, {} (CPU in % of one core)", age(o)?, process_counts(data))];
+    for p in rows.iter().take(PROCESS_ROWS) {
+        let cpu = key(p, "cpu_percent")?;
+        let cpu = if cpu.is_null() { "n/a".into() } else { format!("{} %", f(num(cpu)?, 1)) };
+        let watts = process_watts(data, p.get("pid")).map_or(String::new(), |w| format!("  ~{} W", f(w, 2)));
+        out.push(format!("  {}  pid {}  CPU {}  RAM {}M{}", s(key(p, "name")?), s(key(p, "pid")?), cpu,
+                         f(num(key(p, "rss_bytes")?)? / 1048576.0, 0), watts));
+    }
+    Ok(out)
 }
 
 fn storage_lines(obs: Option<&Value>) -> R<Vec<String>> {
@@ -394,15 +450,21 @@ pub fn render(st: &Value, obs: Option<&Value>) -> R<String> {
     }
     let note = cpu_note(st)?;
     if !note.is_empty() { lines.push(note); }
-    for (label, k) in [("GPU", "gpu"), ("NPU", "npu")] {
-        let g = if k == "gpu" { key(st, k)? } else { st.get(k).unwrap_or(&Value::Null) };
+    key(st, "gpu")?;
+    for (label, g) in gpus(st).into_iter().chain(st.get("npu").map(|n| ("NPU".to_string(), n))) {
         if !truthy(Some(g)) { continue; }
         let freq = if truthy(g.get("freq")) { format!("  {} MHz", pad_left(f(num(&g["freq"])? / 1e6, 0), 4)) } else { String::new() };
         let load = match g.get("usage") {
             Some(u) if !u.is_null() => format!("{} {} %", bar(num(u)?, 20), pad_left(f(num(u)?, 1), 5)),
             _ => format!("{}    n/a", bar(0.0, 20)),
         };
-        lines.push(format!("{}   {}{}", label, load, freq));
+        let mut more = String::new();
+        if let (Some(used), Some(total)) = (known(g, "memory_used"), known(g, "memory_total")) {
+            more += &format!("  memory {}/{}", gib(num(used)?), gib(num(total)?));
+        }
+        if let Some(w) = known(g, "power") { more += &format!("  {} W", f(num(w)?, 2)); }
+        if let Some(name) = known(g, "name") { more += &format!("  {}", s(name)); }
+        lines.push(format!("{}{}{}{}", pad_right(&label, 6), load, freq, more));
     }
     let m = key(st, "memory")?;
     let (used, total) = (num(key(m, "used")?)?, num(key(m, "total")?)?);
@@ -429,6 +491,12 @@ pub fn render(st: &Value, obs: Option<&Value>) -> R<String> {
         for (k, v) in items { parts.push(format!("{} {}W", k, f(num(v)?, 2))); }
         lines.push(format!("POWER {}", parts.join("  ")));
     }
+    let mut totals: Vec<String> = match st.get("energy") {
+        Some(Value::Obj(items)) => items.iter().filter_map(|(k, e)| energy(Some(e)).map(|t| format!("{} {}", k, t))).collect(),
+        _ => vec![],
+    };
+    totals.extend(gpus(st).into_iter().filter_map(|(label, g)| energy(g.get("energy")).map(|t| format!("{} {}", label, t))));
+    if !totals.is_empty() { lines.push(format!("ENERGY {}", totals.join("  "))); }
     let Value::Arr(fans) = key(st, "fans")? else { return Err(()) };
     for fan in fans {
         let (rpm, pct) = (key(fan, "rpm")?, key(fan, "percent")?);
@@ -441,6 +509,7 @@ pub fn render(st: &Value, obs: Option<&Value>) -> R<String> {
     extra.extend(wifi_lines(obs)?);
     extra.extend(battery_lines(obs)?);
     extra.extend(probe_lines(obs)?);
+    extra.extend(process_lines(obs)?);
     if !extra.is_empty() && !lines.last().is_some_and(|l| l.is_empty()) {
         lines.push(String::new());
     }
@@ -513,6 +582,30 @@ mod tests {
         for absent in ["mode", "MHz", "GPU", "SWAP", "TEMP", "POWER", "FAN"] {
             assert!(!out.contains(absent), "{absent}");
         }
+    }
+
+    #[test]
+    fn gpus_with_memory_power_and_energy() {
+        let one = r#"{"name": "NVIDIA RTX A2000", "usage": 50.0, "freq": 306000000, "memory_used": 2147483648, "memory_total": 12878610432,
+                      "power": 31.4, "energy": {"joules": 5400.0}}"#;
+        let out = text(&full(&[("gpu", one), ("energy", r#"{"VDD_IN": {"joules": 90000.0}, "x": {"joules": 7200000.0}}"#)]));
+        let gpu = out.lines().find(|l| l.starts_with("GPU ")).unwrap();
+        assert!(gpu.ends_with("50.0 %   306 MHz  memory 2.0G/12.0G  31.40 W  NVIDIA RTX A2000"), "{}", gpu);
+        assert!(out.contains("\nENERGY VDD_IN 25.0 Wh  x 2.00 kWh  GPU 1.50 Wh\n"), "{}", out);
+        let two = text(&full(&[("gpu", one), ("gpus", r#"[{"usage": 50.0}, {"usage": 7.0, "memory_used": null, "power": null}]"#)]));
+        assert!(two.contains("\nGPU0  █") && two.contains("\nGPU1  █") && two.contains("ENERGY GPU0 1.50 Wh"), "{}", two);
+    }
+
+    #[test]
+    fn processes_are_listed_with_their_counts() {
+        let obs = |rows: &str| parse(&format!(r#"{{"groups": {{"processes": {{"observation": {{"data_age_ms": 3000, "stale": false}},
+            "data": {{"scope": "container", "total": 512, "running": 1, "processes": [{}],
+                      "power_estimate": {{"processes": [{{"pid": 7, "watts": 0.42}}, {{"pid": 8, "watts": null}}]}}}}}}}}}}"#, rows)).unwrap();
+        let out = render(&full(&[]), Some(&obs(r#"{"pid": 7, "name": "py", "cpu_percent": 105.25, "rss_bytes": 317444096},
+                                                  {"pid": 8, "name": "sh", "cpu_percent": null, "rss_bytes": 0}"#))).unwrap();
+        assert!(out.ends_with("PROC  observed 3 s ago, 512 total, 1 running, this container only (CPU in % of one core)\n\
+                               \u{20} py  pid 7  CPU 105.2 %  RAM 303M  ~0.42 W\n  sh  pid 8  CPU n/a  RAM 0M"), "{}", out);
+        assert!(!render(&full(&[]), Some(&obs(""))).unwrap().contains("PROC"));
     }
 
     #[test]

@@ -72,11 +72,15 @@ From `/api/stats`:
 | `platmon_uptime_seconds` | | `uptime` |
 | `platmon_cpu_usage_percent`, `platmon_cpu_frequency_hertz` | `cpu` | `cpu[]` |
 | `platmon_gpu_usage_percent`, `_frequency_hertz`, `_max_frequency_hertz` | `device` | `gpu` |
+| `platmon_gpu_power_watts`, `platmon_gpu_power_limit_watts` | `device` | `gpu` `power`, `power_limit` (NVIDIA) |
+| `platmon_gpu_memory_bytes` | `device`, `kind` (`total`, `used`) | `gpu` `memory_total`, `memory_used` |
+| `platmon_gpu_energy_joules_total` | `device` | `gpu` `energy` |
 | `platmon_npu_usage_percent`, `_frequency_hertz`, `_max_frequency_hertz` | `device` | `npu` |
 | `platmon_memory_bytes`, `platmon_swap_bytes` | `kind` (`total`, `used`) | `memory` |
 | `platmon_root_filesystem_bytes` | `kind` | `disk` |
 | `platmon_temperature_celsius` | `sensor` | `temperature` |
 | `platmon_power_watts` | `rail` | `power` |
+| `platmon_energy_joules_total` | `rail` | `energy`: starts again with the service, as Prometheus expects of a counter |
 | `platmon_fan_rpm`, `platmon_fan_percent` | `fan` | `fans` |
 | `platmon_network_{bytes,packets,errors,dropped}_total` | `interface`, `direction` (`rx`, `tx`) | `network` counters |
 | `platmon_disk_io_bytes_total`, `platmon_disk_io_operations_total` | `disk`, `direction` (`read`, `write`) | `disk_io` |
@@ -95,6 +99,9 @@ From `/api/observations`:
 | `platmon_battery_percent`, `platmon_battery_temperature_celsius` | `battery` | `battery` |
 | `platmon_power_supply_online` | `supply` | `battery` external supplies |
 | `platmon_probe_connect_seconds`, `platmon_probe_failure_ratio` | `target` | `probe` |
+
+On a device with several GPUs the first keeps these labels; each other one also has `gpu` (`1`, `2`, ...: its
+position in `gpus`).
 
 Rates are left to Prometheus (`rate(platmon_network_bytes_total[1m])`); platmon's own rates in
 `/api/stats` are not exported. The processes group, the replay and history endpoints and `sensor_meta` are

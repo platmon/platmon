@@ -521,3 +521,47 @@ def test_offline_dims_every_view():
     lines = screen(RICH, OBSERVED, 119, 40, Style(), down, "power")
     assert any("NOT CURRENT" in ANSI.sub("", line) for line in lines)
     assert any("VDD_IN" in ANSI.sub("", line) for line in lines)  # still there, dimmed
+
+
+GPU = {"name": "NVIDIA RTX A2000", "driver": "nvidia", "usage": 61.0, "freq": 1410000000, "max_freq": 2100000000,
+       "power": 31.4, "power_limit": 70.0, "memory_used": 2 * G, "memory_total": 12 * G, "energy": {"joules": 5400.0}}
+
+
+def body(stats, obs, view, width=100):
+    return "\n".join(screen(stats, obs, width, 60, Style(color=False), {"addr": "h", "interval": 1.0, "fresh": True, "error": None}, view=view))
+
+
+def test_gpu_memory_power_and_energy():
+    stats = dict(FULL, gpu=GPU, energy={"VDD_IN": {"joules": 90000.0}})
+    text = body(stats, None, "resources")
+    assert re.search(r"^    GPU .*61\.0 %.*1410 / 2100 MHz$", text, re.M) and re.search(r"^     MEM .*2\.0G / 12\.0G", text, re.M)
+    text = body(stats, None, "power")
+    assert re.search(r"^    VDD_IN +4\.82 W +25\.0 Wh$", text, re.M)
+    assert re.search(r"^    GPU +31\.40 W  of 70 W +1\.50 Wh$", text, re.M)
+    text = body(dict(stats, gpus=[GPU, {"driver": "amdgpu", "usage": 7.0}], power={}, fans=[]), None, "resources")
+    assert re.search(r"^    GPU0 .*NVIDIA RTX A2000$", text, re.M) and re.search(r"^    GPU1 .*7\.0 %.*amdgpu$", text, re.M)
+    text = body(dict(stats, gpu=dict(GPU, power=None), power={}, fans=[]), None, "power")
+    assert "GPU POWER" not in text and "this board reports none" in text
+
+
+def test_energy_of_several_inputs_adds_up():
+    stats = dict(FULL, power={"a": 1.0, "b": 2.0, "c": 0.5}, power_scope={"a": "input", "b": "input", "c": "component"},
+                 energy={k: {"joules": 3600.0} for k in "abc"})
+    assert re.search(r"^    total input +3\.00 W +2\.00 Wh$", body(stats, None, "power"), re.M)
+    stats["energy"].pop("b")  # one input without a total: none for the sum
+    assert re.search(r"^    total input +3\.00 W$", body(stats, None, "power"), re.M)
+
+
+def test_processes_in_resources():
+    rows = [{"pid": 100 + i, "name": f"proc{i}", "cpu_percent": 90.5 if i == 0 else None, "rss_bytes": 300 * 2**20} for i in range(14)]
+    data = {"scope": "host", "total": 512, "running": 1, "processes": rows}
+    obs = {"groups": {"processes": {"observation": {"data_age_ms": 1000, "stale": False}, "data": data}}}
+    text = body(FULL, obs, "resources")
+    assert "PROCESSES" in text and "512 total, 1 running · % of one core" in text and "EST. W" not in text
+    assert re.search(r"^    proc0 +90\.5 % +300M +100$", text, re.M) and re.search(r"^    proc1 +n/a ", text, re.M)
+    assert "proc11" in text and "proc12" not in text and "+2 more processes" in text
+    data["power_estimate"] = {"processes": [{"pid": 100, "watts": 0.42}]}
+    assert re.search(r"^    proc0 +90\.5 % +300M +0\.42 +100$", body(FULL, obs, "resources"), re.M)
+    assert max(map(len, body(FULL, obs, "resources", 40).splitlines())) <= 40
+    data["processes"] = []
+    assert "PROCESSES" not in body(FULL, obs, "resources")
