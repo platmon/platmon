@@ -16,6 +16,11 @@ services:
     init: true                  # forward docker stop's SIGTERM promptly
     uts: host                   # host's hostname, the model name fallback on hosts without DMI / device tree
     restart: unless-stopped
+    # The server only reads and needs no privilege. The host's setuid programs are visible under /host/root,
+    # so nothing in the container may gain privileges through them.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
     # Linux host interfaces and Wi-Fi must be read in the same network namespace.
     # The HTTP bind/port comes directly from platmon.ini; do not publish ports in host mode.
     network_mode: host
