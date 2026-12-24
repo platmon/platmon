@@ -47,9 +47,12 @@ its window stops it. The same by hand, in a Command Prompt in this folder:
 platmon-server.exe --help lists the other commands; config-check platmon.ini
 shows the settings it would use.
 
-platmon.ini listens on 127.0.0.1 only. The API has no authentication: before
-setting bind = 0.0.0.0, allow port 9797 only from trusted addresses in Windows
-Defender Firewall. A service is not asked about by the firewall.
+platmon.ini listens on 127.0.0.1 only, and the API has no authentication. To let
+platmon-hub on another machine read the service installed below, in a Command
+Prompt run as administrator, in C:\\Program Files\\platmon:
+  platmon set hub 192.168.0.10
+lets only that address in, with a rule in Windows Defender Firewall; platmon
+unset hub takes it back.
 
 As a Windows service, starting with Windows: right-click install-service.cmd,
 Run as administrator. The service runs as LocalSystem, so the script copies

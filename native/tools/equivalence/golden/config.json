@@ -52,6 +52,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -149,6 +150,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -243,6 +245,7 @@
     "bind": "0.0.0.0",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -340,6 +343,7 @@
     "bind": "127.0.0.1",
     "port": 80,
     "web": false,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -450,6 +454,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -544,6 +549,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -644,6 +650,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -798,6 +805,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -934,6 +942,7 @@
     "bind": "::",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1028,6 +1037,7 @@
     "bind": "::1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1122,6 +1132,7 @@
     "bind": "2001:db8::18",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1246,6 +1257,7 @@
     "bind": "192.168.18.18",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1285,6 +1297,113 @@
     ]
    },
    "targets": []
+  }
+ },
+ {
+  "name": "hubs",
+  "python": {
+   "core": {
+    "interval": 1.0
+   },
+   "network": {
+    "enabled": true
+   },
+   "disk_io": {
+    "enabled": true
+   },
+   "storage": {
+    "enabled": true,
+    "interval": 30.0
+   },
+   "wifi": {
+    "enabled": true,
+    "interval": 5.0
+   },
+   "battery": {
+    "enabled": true,
+    "interval": 60.0
+   },
+   "probe": {
+    "enabled": true,
+    "interval": 10.0,
+    "timeout": 2.0,
+    "targets": ""
+   },
+   "history": {
+    "enabled": true,
+    "retention": 600.0
+   },
+   "replay": {
+    "enabled": true,
+    "retention": 600.0,
+    "max_bytes": 16777216
+   },
+   "pressure": {
+    "enabled": true
+   },
+   "processes": {
+    "enabled": false,
+    "interval": 5.0,
+    "top": 10,
+    "power_estimate": false
+   },
+   "http": {
+    "enabled": true,
+    "bind": "0.0.0.0",
+    "port": 9797,
+    "web": true,
+    "hubs": "192.0.2.10, 2001:DB8::1",
+    "hosts": ""
+   },
+   "thresholds": {
+    "cpu": "80, 90",
+    "gpu": "80, 90",
+    "memory": "80, 90",
+    "filesystem": "80, 90",
+    "temperature": "",
+    "battery": "20, 10",
+    "wifi": "-70, -80"
+   },
+   "levels": {
+    "cpu": [
+     80.0,
+     90.0
+    ],
+    "gpu": [
+     80.0,
+     90.0
+    ],
+    "memory": [
+     80.0,
+     90.0
+    ],
+    "filesystem": [
+     80.0,
+     90.0
+    ],
+    "temperature": null,
+    "battery": [
+     20.0,
+     10.0
+    ],
+    "wifi": [
+     -70.0,
+     -80.0
+    ]
+   },
+   "targets": []
+  }
+ },
+ {
+  "name": "a hub that is a name",
+  "python": {
+   "error": "[http] hubs: 'robot1' is not an IP address"
+  }
+ },
+ {
+  "name": "a hub that is every machine",
+  "python": {
+   "error": "[http] hubs: 0.0.0.0 is not another machine's address"
   }
  },
  {
@@ -1340,6 +1459,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": "Robot1.Lab.Example., monitor.example"
    },
    "thresholds": {
@@ -1572,6 +1692,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1677,6 +1798,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1771,6 +1893,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -1865,6 +1988,7 @@
     "bind": "127.0.0.1",
     "port": 9797,
     "web": true,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {
@@ -2007,6 +2131,7 @@
     "bind": "127.0.0.1",
     "port": 8080,
     "web": false,
+    "hubs": "",
     "hosts": ""
    },
    "thresholds": {

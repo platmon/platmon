@@ -76,6 +76,38 @@ def python_server(exe):
     return Path(exe).name.startswith("python3")
 
 
+def answers(address):
+    """Whether the service answers a connection made from and to address (127.0.0.0/8 aside, one of the container's)."""
+    try:
+        with socket.create_connection((address, PORT), timeout=5) as s:
+            s.sendall(b"GET /api/status HTTP/1.0\r\n\r\n")
+            return s.recv(12) == b"HTTP/1.0 200"
+    except OSError:
+        return False
+
+
+def hubs():
+    """platmon set, get and unset hub on the running service, as root."""
+    own = socket.gethostbyname(socket.gethostname())
+    before, _ = ready()
+    assert not own.startswith("127.") and answers("127.0.0.1")
+    out = invoke("/usr/bin/platmon", "set", "hub", "192.0.2.10", "192.0.2.11")
+    assert "is restarted and answers" in out and "only this device and 192.0.2.10, 192.0.2.11 can read it" in out, out
+    after, _ = ready()
+    assert after["instance_id"] != before["instance_id"] and answers(own)  # open; the device itself always reads it
+    assert invoke("/usr/bin/platmon", "get", "hub").split() == ["192.0.2.10", "192.0.2.11"]
+    assert "retention = 300" in INI.read_text() and INI.stat().st_mode & 0o777 == 0o644
+    invoke(SERVER, "unset", "hub", "192.0.2.10")  # without the platmon command
+    assert invoke("/usr/bin/platmon", "get", "hub") == "192.0.2.11"
+    invoke("/usr/bin/platmon", "unset", "hub")
+    ready()
+    assert "bind = 127.0.0.1" in INI.read_text() and not answers(own)
+    INI.write_text(CUSTOM)
+    invoke("systemctl", "reset-failed", "platmon.service", success=None)
+    invoke("systemctl", "restart", "platmon.service")
+    ready()
+
+
 def upgrade(old, new):
     old_version = invoke("dpkg-deb", "-f", str(old), "Version")
     new_version = invoke("dpkg-deb", "-f", str(new), "Version")
@@ -105,6 +137,7 @@ def upgrade(old, new):
     assert INI.read_text() == CUSTOM
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/", timeout=5) as response:
         assert b'src="/app.js"' in response.read()  # the page, from platmon-frontend's files
+    hubs()
     # A start that fails (the port held by another process) fails configuration.
     invoke("systemctl", "stop", "platmon.service")
     holder = socket.socket()
@@ -146,7 +179,7 @@ def upgrade(old, new):
     dpkg("--configure", "platmon")
     status, exe = ready()
     assert exe == SERVER and package().endswith("install ok installed")
-    print("service upgrade passed: INI kept, server swapped in the unit, the command and the page in platmon-frontend, failed start, "
+    print("service upgrade passed: INI kept, server swapped in the unit, the command and the page in platmon-frontend, hubs, failed start, "
           "recovery by the previous package, disabled service, invalid INI")
 
 

@@ -5,6 +5,7 @@
 >   same seven views of the published snapshot and share the `[thresholds]` levels.
 > - `platmon measure [host] -- COMMAND` runs a command and prints the energy its run used, from the
 >   service's energy totals.
+> - `platmon set hub ADDRESS` on a device lets platmon-hub, or a browser, on that machine read it.
 > - Neither triggers a collection: they read what the service last published; `/text` gives the plain
 >   screen over HTTP.
 > - The tray (`platmon-tray [host]`) shows the state as one icon with the readings or the attention list as
@@ -66,6 +67,13 @@ binary (`native/frontend/`); up to 1.10.0 it was a Python file. Compared with th
 `http_proxy` and the other proxy variables (it connects to the device directly), resolves host names
 without the system's NSS modules (so mDNS `.local` names need an address instead), and reports a failure it
 does not explain, such as an invalid port, in one line where Python printed a traceback.
+
+### Letting a Hub read this device
+
+`sudo platmon set hub ADDRESS...`, `sudo platmon unset hub [ADDRESS...]` and `platmon get hub` set and list the only
+other machines the service answers: [Reading a device from another machine](deployment.md#reading-a-device-from-another-machine).
+They act on this device's installed service, through its `platmon-server`. Exit codes: 0 done, 1 not done, 2
+wrong use. A host named `set`, `unset` or `get` is written with its port, `set:9797`.
 
 ### Measuring a command's energy
 

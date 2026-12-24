@@ -210,8 +210,10 @@ New-Item -Force HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\pla
     -Value '%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll'
 ```
 
-The API has no authentication. Before setting `bind = 0.0.0.0`, allow port 9797 only from trusted
-addresses in Windows Defender Firewall; the firewall does not ask about a service.
+The API has no authentication. To let platmon-hub on another machine read this PC, run `platmon set hub <its
+address>` in a terminal opened with *Run as administrator*: it lets only that address in, with a rule in Windows
+Defender Firewall ([how](deployment.md#reading-a-device-from-another-machine)). `unset hub` removes the rule; the
+installer's removal does not, so run it before.
 
 Windows reads CPU usage and clocks, memory, the system volume, disk I/O, network, the first GPU's usage and
 clocks, drive and GPU temperatures, storage, Wi-Fi and battery. It has no CPU temperature, power, fans,

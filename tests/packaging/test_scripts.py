@@ -144,7 +144,8 @@ elif not ("up" in args or "logs" in args):
     assert any("exec" in call for call in recorded) == (mode == "host")
 
 
-OPEN_IT = "Only this host can reach it. To read it from another machine (platmon-hub, a browser):"
+OPEN_IT = "Only this host can reach it. To let platmon-hub or a browser on another machine read it:"
+SET_HUB = "  sudo platmon set hub <that machine's IP address>"
 GUIDE = "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine"
 LISTENING = [  # [http] as config-check prints it -> what the first installation says
     ('{"http":{"enabled":true,"bind":"0.0.0.0","port":9797,"web":true}}',
@@ -154,9 +155,9 @@ LISTENING = [  # [http] as config-check prints it -> what the first installation
      ["platmon serves http://192.168.1.5:8080 without authentication.",
       "To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon"]),
     ('{"http":{"enabled":true,"bind":"127.0.0.1","port":9797,"web":true}}',  # loopback: how to open it
-     ["platmon serves http://127.0.0.1:9797 without authentication.", OPEN_IT, GUIDE]),
+     ["platmon serves http://127.0.0.1:9797 without authentication.", OPEN_IT, SET_HUB, GUIDE]),
     ('{"http":{"enabled":true,"bind":"::1","port":9797,"web":true}}',
-     ["platmon serves http://::1:9797 without authentication.", OPEN_IT, GUIDE]),
+     ["platmon serves http://::1:9797 without authentication.", OPEN_IT, SET_HUB, GUIDE]),
     ('{"http":{"enabled":false,"bind":"0.0.0.0","port":9797,"web":true}}', []),  # nothing listens
     ('{"error":"[http] unknown key(s): prot"}', []),
 ]
@@ -164,7 +165,7 @@ LISTENING = [  # [http] as config-check prints it -> what the first installation
 
 @pytest.mark.parametrize("path", ["packaging/debian/postinst", "packaging/rpm/platmon.spec", "deploy/systemd/install.sh"])
 @pytest.mark.parametrize("checked, said", LISTENING)
-def test_the_first_installation_says_where_it_listens(tmp_path, path, checked, said):
+def test_the_first_installation_says_where_it_listens(tmp_path, monkeypatch, path, checked, said):
     """postinst, the RPM's %posttrans and install.sh read bind and port from config-check's JSON, without
     Python, and print the same words (issue #175)."""
     import re
@@ -174,6 +175,8 @@ def test_the_first_installation_says_where_it_listens(tmp_path, path, checked, s
     server.write_text(f"#!/bin/sh\n[ \"$1\" = config-check ] && cat <<'JSON'\n{checked}\nJSON\n")
     server.chmod(0o755)
     function = function.replace("/usr/lib/platmon/platmon-server", str(server))
+    (tmp_path / "platmon").symlink_to(server)  # the command, on PATH
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
     script = f'binary={server}\nconfig=/etc/platmon/platmon.ini\n{function}listen_notice\n'
     out = subprocess.run(["sh", "-c", script], text=True, capture_output=True, check=True)
     assert out.stdout.splitlines() == said and not out.stderr
@@ -198,3 +201,4 @@ def test_an_upgrade_that_closes_the_service_says_so(tmp_path, path, before, now,
     out = subprocess.run(["sh", "-euc", f"{function}closed_notice {left}\n"], text=True, capture_output=True, check=True)
     assert out.stdout.startswith(f"NOTICE: platmon now listens on {now} only (before: {before}).") == said and not out.stderr
     assert bool(out.stdout) == said and not left.exists()
+    assert ("set hub <their IP addresses>" in out.stdout) == said

@@ -13,7 +13,10 @@ listen_notice() {
     echo "platmon serves http://$bind:$port$where without authentication."
     case $bind in
         127.* | ::1)
-            echo "Only this host can reach it. To read it from another machine (platmon-hub, a browser):"
+            hub=platmon
+            command -v platmon >/dev/null || hub=/usr/lib/platmon/platmon-server
+            echo "Only this host can reach it. To let platmon-hub or a browser on another machine read it:"
+            echo "  sudo $hub set hub <that machine's IP address>"
             echo "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine" ;;
         *) echo "To restrict it, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon" ;;
     esac
@@ -28,7 +31,9 @@ closed_notice() {
     case $before in "" | 127.* | ::1) return 0 ;; esac
     case $now in 127.* | ::1) ;; *) return 0 ;; esac
     echo "NOTICE: platmon now listens on $now only (before: $before). Other machines, platmon-hub included, can no longer read this device."
-    echo "To open it again, set [http] bind in /etc/platmon/platmon.ini and restart: systemctl restart platmon"
+    hub=platmon
+    command -v platmon >/dev/null || hub=/usr/lib/platmon/platmon-server
+    echo "To let them read it again: sudo $hub set hub <their IP addresses>"
     echo "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine"
 }
 case "$1" in

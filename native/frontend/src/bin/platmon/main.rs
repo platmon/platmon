@@ -4,6 +4,7 @@
 //!
 //!   platmon [host[:port]] [interval_sec] [--once | --view VIEW] [--version]   (default localhost:9797, 1 s)
 //!   platmon measure [host[:port]] [--idle SECONDS] -- command [args ...]      (measure.rs)
+//!   platmon set hub ADDRESS... | unset hub [ADDRESS...] | get hub             (this device's server runs them)
 //!
 //! On an interactive Unix terminal the live view is screen/ (term.rs draws it); --once, pipes and
 //! Windows print the plain screen, render.rs, which the server's /text answers with too.
@@ -61,6 +62,10 @@ colors off; PLATMON_ASCII=1 draws with ASCII only.
 
 platmon measure [host] -- COMMAND prints the energy a command's run used
 (platmon measure -h); a host named measure is measure:9797.
+
+sudo platmon set hub ADDRESS lets the machine at that IP address read this
+device, platmon unset hub takes that back and platmon get hub lists them
+(platmon set -h).
 ";
 
 /// Text for stdout or stderr as Python's text streams write it: on Windows "\r\n" line ends, and in the
@@ -461,6 +466,22 @@ fn screen_script() {
     }
 }
 
+/// set, unset and get: this device's platmon-server runs them (its src/hub.rs), so a device without this command
+/// has them too. Ends with its exit status.
+fn hub(args: &[String]) -> ! {
+    #[cfg(windows)]
+    let places = std::env::current_exe().map(|p| p.with_file_name("platmon-server.exe"));
+    #[cfg(not(windows))]
+    let places = ["/usr/lib/platmon/platmon-server", "/opt/platmon/platmon-server"].map(std::path::PathBuf::from); // package, source install
+    let Some(server) = places.into_iter().find(|p| p.is_file()) else {
+        fail(1, &format!("platmon {}: no platmon server is installed on this device; run it on the device to be read", args[0]))
+    };
+    match std::process::Command::new(&server).args(args).status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => fail(1, &format!("{}: {}", server.display(), e)),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--screen-script"] {
@@ -468,6 +489,9 @@ fn main() {
     }
     if args.first().is_some_and(|a| a == "measure") {
         measure::main(&args[1..]);
+    }
+    if args.first().is_some_and(|a| ["set", "unset", "get"].contains(&a.as_str())) {
+        hub(&args);
     }
     let a = parse_args(&args);
     let addr = if a.host.contains(':') { a.host.clone() } else { format!("{}:{}", a.host, PORT) };

@@ -29,7 +29,8 @@ LOCAL_UNIT = Path("/etc/systemd/system/platmon.service")
 CUSTOM = "[http]\nport = 19797\n[history]\nretention = 300\n"
 PORT = 19797
 NOTICE = ("platmon serves http://127.0.0.1:9797 without authentication.\n"
-          "Only this host can reach it. To read it from another machine (platmon-hub, a browser):\n"
+          "Only this host can reach it. To let platmon-hub or a browser on another machine read it:\n"
+          "  sudo /usr/lib/platmon/platmon-server set hub <that machine's IP address>\n"  # platmon-frontend is not there yet
           "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine")
 
 

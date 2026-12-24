@@ -56,6 +56,8 @@ pub struct Server {
     /// [http] hosts, the names a Host header may carry besides the device's own (host_allowed); None
     /// leaves Host unchecked (the runtime script's servers, which only local tools reach)
     pub hosts: Option<Vec<String>>,
+    /// [http] hubs, the only other machines answered; empty: every one
+    pub hubs: Vec<IpAddr>,
     /// the open connections: in all, and per peer address
     active: Mutex<(usize, HashMap<IpAddr, usize>)>,
 }
@@ -297,8 +299,14 @@ impl Server {
     pub fn new(sampler: Arc<Sampler>, observations: Arc<Observations>, web: Option<String>, version: String, levels: Value) -> Server {
         Server { sampler, observations, web, version, levels, request_timeout: Duration::from_secs(10),
                  write_timeout: Duration::from_secs(10), max_connections: 32, max_per_address: 8,
-                 first_wait: Duration::from_secs(5), clock: metadata::clock, hosts: None,
+                 first_wait: Duration::from_secs(5), clock: metadata::clock, hosts: None, hubs: vec![],
                  active: Mutex::new((0, HashMap::new())) }
+    }
+
+    /// Whether a connection from peer to local, this device's end of it, is answered: from this device itself, and
+    /// from the hubs where any are set.
+    fn may_read(&self, peer: IpAddr, local: IpAddr) -> bool {
+        self.hubs.is_empty() || peer.is_loopback() || peer == local || self.hubs.contains(&peer)
     }
 
     /// A slot for a connection from peer, or None when every slot, or the peer's share of them, is taken.
@@ -314,12 +322,13 @@ impl Server {
     }
 
     /// Accepts connections forever: one thread each, up to max_connections and max_per_address from one peer;
-    /// an excess one is closed at once.
+    /// an excess one, or one from a machine that is not a hub, is closed at once.
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
         for conn in listener.incoming() {
             let Ok(stream) = conn else { continue };
-            let Some(slot) = stream.peer_addr().ok().and_then(|p| self.admit(p.ip())) else {
-                let _ = stream.shutdown(Shutdown::Write); // full, or the peer already gone
+            let Some(slot) = stream.peer_addr().ok().zip(stream.local_addr().ok())
+                .filter(|(p, l)| self.may_read(p.ip(), l.ip())).and_then(|(p, _)| self.admit(p.ip())) else {
+                let _ = stream.shutdown(Shutdown::Write); // not a hub, full, or the peer already gone
                 continue;
             };
             // the slot moves into the thread and is given back when it ends, or here if it cannot start
@@ -752,6 +761,21 @@ mod tests {
         let srv = Arc::new(srv);
         std::thread::spawn(move || srv.serve(listener));
         assert_eq!(get_status("::1", port, "/api/status", Duration::from_secs(4)).unwrap(), 200);
+    }
+
+    #[test]
+    fn with_hubs_only_they_and_this_device_are_answered() {
+        let sampler = Arc::new(Sampler::new(0.05, None, "test".into(), "boottime"));
+        let obs = Arc::new(Observations { groups: vec![], instance_id: "test".into(), clock_source: "boottime" });
+        let mut srv = Server::new(sampler, obs, None, "0".into(), Value::obj());
+        let ip = |t: &str| t.parse::<IpAddr>().unwrap();
+        let own = ip("192.0.2.9");
+        assert!(srv.may_read(ip("192.0.2.3"), own)); // none set: bind alone decides
+        srv.hubs = vec![ip("192.0.2.1"), ip("192.0.2.2")];
+        for (peer, answered) in [("192.0.2.1", true), ("192.0.2.2", true), ("192.0.2.3", false), ("192.0.2.9", true)] {
+            assert_eq!(srv.may_read(ip(peer), own), answered, "{}", peer);
+        }
+        assert!(srv.may_read(ip("127.0.0.1"), ip("127.0.0.1")) && srv.may_read(ip("::1"), ip("::1")));
     }
 
     #[test]

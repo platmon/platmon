@@ -6,11 +6,18 @@ API schema versions are independent of release versions.
 
 ## Unreleased
 
+- **`platmon set hub ADDRESS...`, `platmon unset hub [ADDRESS...]`, `platmon get hub`** let platmon-hub (or a browser)
+  on the named machines read a device, up to 16 of them, and no other machine: they write the new `[http] hubs` key
+  and `bind` to `platmon.ini`, add or remove the rule of ufw, firewalld or Windows Defender Firewall where active, and
+  restart the service. With `hubs` set, the server itself closes connections from any other address. Empty,
+  the default, changes nothing: `bind` alone decides. `platmon-server` has the same commands for a device without
+  `platmon-frontend`. `set`, `unset` and `get` as the first argument are now commands: a host of that name is
+  `set:9797`. A release before this one refuses a `platmon.ini` that has the `hubs` key: remove it before a downgrade.
 - **The service listens on `127.0.0.1` by default on Linux too** (`[http] bind`, before `0.0.0.0`): a new
   installation answers the device itself only, until it is opened. **An upgrade changes a device whose
   `platmon.ini` was never edited, or has no `bind` line: platmon-hub, browsers and the `platmon` command on
-  other machines can no longer read it.** The package prints a notice when that happens. To open it again, set
-  `bind` and let only the reading machine reach the port, or use a VPN address or an SSH tunnel
+  other machines can no longer read it.** The package prints a notice when that happens. To open it again, run
+  `sudo platmon set hub <address of the reading machine>`, or use a VPN address or an SSH tunnel
   (`docs/guides/deployment.md`, "Reading a device from another machine"). An edited `platmon.ini` with
   `bind = 0.0.0.0` keeps it, and so does a source installation, whose file has that line; the Docker container
   follows the checkout's `platmon.ini`. On Windows the shipped file already said `127.0.0.1`; deleting the line

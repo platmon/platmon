@@ -287,6 +287,20 @@ fn bad_interval_is_a_usage_error() {
 }
 
 #[test]
+fn hub_commands_go_to_this_devices_server() {
+    // no server is installed where the tests run; a host of that name is set:9797
+    let installed = ["/usr/lib/platmon/platmon-server", "/opt/platmon/platmon-server"].iter().any(|p| std::path::Path::new(p).exists());
+    if installed || cfg!(windows) { // the Windows build has the server beside it: tools/windows_smoke.py runs these
+        return;
+    }
+    for args in [&["set", "hub", "192.0.2.1"][..], &["unset", "hub"], &["get", "hub"]] {
+        let r = platmon(args);
+        assert_eq!((r.status.code(), text(&r.stderr)), (Some(1), format!("platmon {}: no platmon server is installed on this device; run it on the device to be read\n", args[0])));
+    }
+    assert!(text(&platmon(&["set:1", "--once"]).stderr).contains("set:1"));
+}
+
+#[test]
 fn version_is_the_version_file() {
     let version = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../VERSION")).trim();
     assert_eq!(text(&platmon(&["--version"]).stdout), format!("platmon {version}\n"));

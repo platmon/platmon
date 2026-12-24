@@ -12,7 +12,8 @@ import subprocess
 import uuid
 
 NOTICE = ("platmon serves http://127.0.0.1:9797 without authentication.\n"
-          "Only this host can reach it. To read it from another machine (platmon-hub, a browser):\n"
+          "Only this host can reach it. To let platmon-hub or a browser on another machine read it:\n"
+          "  sudo /usr/lib/platmon/platmon-server set hub <that machine's IP address>\n"  # platmon-frontend is not there yet
           "https://github.com/platmon/platmon/blob/main/docs/guides/deployment.md#reading-a-device-from-another-machine")
 
 
@@ -69,6 +70,7 @@ def inside(first, second):
     # confask: both packages ship the same INI, which dpkg otherwise leaves alone.
     out = invoke("dpkg", "--force-confask,confnew", "-i", str(second))
     assert "NOTICE: platmon now listens on 127.0.0.1 only (before: 0.0.0.0)" in out, out
+    assert "sudo platmon set hub <their IP addresses>" in out, out  # platmon-frontend is installed
     invoke("dpkg", "--force-confold", "-i", str(first))
     ini.write_text(custom)
     invoke("systemctl", "disable", "platmon.service")

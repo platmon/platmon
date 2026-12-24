@@ -16,6 +16,14 @@ platmon \- view metrics from a platmon service
 .I command
 .RI [ args ...]
 .br
+.B platmon set hub
+.IR address ...
+.br
+.B platmon unset hub
+.RI [ address ...]
+.br
+.B platmon get hub
+.br
 .B platmon
 .RB [ --help " | " --version ]
 .SH DESCRIPTION
@@ -58,6 +66,22 @@ The exit status is the command's, 128 plus the signal number when a signal
 ended it, 127 when it cannot be found, 126 when it cannot be run, and 1 when the
 service cannot be read or
 has no power reading. A host named measure is written measure:9797.
+.SH HUB
+.B platmon set hub
+lets the machines at these IP addresses, such as the one that runs platmon-hub,
+read this device, beside those already set, and no other machine.
+It writes
+.B hubs
+and
+.B bind
+to the service configuration, adds a rule where ufw or firewalld is active, and
+restarts the service.
+.B platmon unset hub
+takes addresses back; without an address, or with the last one gone, only this
+device can read the service.
+.B platmon get hub
+lists the addresses. Setting and unsetting need root.
+A host named set, unset or get is written with its port, as set:9797.
 .SH KEYS
 In the live screen, keys 1 through 7 select views.
 Tab and the arrow keys switch views; q quits.

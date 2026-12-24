@@ -34,6 +34,7 @@ mod energy;
 mod harness;
 mod history;
 mod http;
+mod hub;
 mod metadata;
 mod platform;
 mod power_estimate;
@@ -79,6 +80,9 @@ const USAGE: &str = "usage: platmon-server COMMAND
                           the service: collect and answer HTTP as CONFIG (platmon.ini) says
   health [CONFIG]         exit 0 when the server CONFIG configures answers /api/stats, 1 if not, 2 if CONFIG is refused
   config-check [CONFIG]   the settings serve would use as JSON; {\"error\": ...}, the reason on stderr and exit 1 if refused
+  set hub ADDRESS...      let the machines at these IP addresses read this device: platmon.ini, the firewall, a restart
+  unset hub [ADDRESS...]  no longer let them; without ADDRESS, close the device to every other machine
+  get hub                 the addresses set
   collect                 one collection, 1 s after a first one, as JSON
   service [CONFIG] [serve's options]
                           Windows: serve under the service control manager
@@ -99,6 +103,7 @@ fn main() {
         }
         Some("runtime-script") => return harness::runtime_script(),
         Some("config-check") => return config_check(&args[2..]),
+        Some(verb @ ("set" | "unset" | "get")) => std::process::exit(hub::main(verb, &args[2..])),
         Some("health") => return health(args.get(2).map(String::as_str)),
         #[cfg(target_os = "linux")]
         Some("observe-script") => return harness::observe_script(&args[2..]),
@@ -234,6 +239,9 @@ fn serve(args: &[String]) {
         g.start(if g.name == "battery" { battery_power::reader(read) } else { read });
     }
     println!("platmon http on {}", http::shown(&bind, port));
+    if !cfg.hubs.is_empty() {
+        println!("platmon hubs: only this device and {} are answered", cfg.hubs.iter().map(|h| h.to_string()).collect::<Vec<_>>().join(", "));
+    }
     let web = cfg.flag("http", "web").then_some(web_dir.clone()).flatten();
     match (&web, cfg.flag("http", "web")) {
         (Some(dir), _) if !std::path::Path::new(dir).join("index.html").is_file() =>
@@ -244,6 +252,7 @@ fn serve(args: &[String]) {
     }
     let mut server = http::Server::new(sampler, observations, web, version, levels);
     server.hosts = Some(cfg.hosts.clone());
+    server.hubs = cfg.hubs.clone();
     std::sync::Arc::new(server).serve(listener);
 }
 
