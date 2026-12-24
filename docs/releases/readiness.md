@@ -1,8 +1,11 @@
 # Release readiness
 
 > **TL;DR**
-> - Release gates and evidence per version, newest first (1.12.0 at the top).
+> - Release gates and evidence per version, newest first (1.13.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
+> - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
+>   GPUs, and more of the collected values on every screen: being prepared (2026-12-24); the checks and
+>   24 h soaks on devices are open.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: published
 >   2026-12-22 and in the APT repository. CI passed on every merged change; the Orin's user unit and a Windows
@@ -44,6 +47,36 @@
 >   After publishing, the Orin went from 1.6.0 to 1.7.0 with `apt install platmon` (2026-11-03).
 >   Not verified for 1.7.0: the root unit's soak and its sandbox, `hub_check.py`, armhf on a real device
 >   under systemd, `apt upgrade` to it on a real device.
+
+## 1.13.0 release gate (2026-12-24)
+
+Changes since 1.12.0 (CHANGELOG.md): control characters in reported names kept off the terminal (#279); the Linux
+default bind `127.0.0.1`, the Windows built-in default and the container's hardening (#280); `platmon set hub`,
+`unset hub` and `get hub` with the `[http] hubs` key (#281); Needs attention on the web Overview (#282);
+`nvidia-smi` on its own thread, GPU memory and `gpus` (#283); the values already collected on the web page, in
+the `platmon` command, in `/text` and in the Prometheus exporter (#284).
+
+The HTTP API's schema versions are unchanged from 1.12.0; `/api/stats` adds `gpu.memory_used`,
+`gpu.memory_total`, `gpus` and, on Linux, an NVIDIA GPU's `name` and temperature. `platmon.ini` adds `[http] hubs`
+(empty by default), and the Linux default of `[http] bind` changes from `0.0.0.0` to `127.0.0.1`: #280 is marked
+breaking, a major release by the repository's rule (docs/reference/packaging.md); the owner chose 1.13.0 over
+2.0.0 (2026-12-24), with the change first in the changelog and a notice at the upgrade.
+
+Verified for this release so far:
+
+| check | result |
+| --- | --- |
+| CI on each merged PR (#279 to #284) | passed |
+| `hub_contract.py` with platmon-hub 1.3.0, by hand on x86-64, before raising CI's pin from 1.2.0 | passed |
+
+Open:
+
+- The Orin's and a Windows PC's checks and 24 h soaks on this release's CI packages.
+- The upgrade from a released version on a device whose `platmon.ini` was never edited (the notice, then
+  `platmon set hub`), and Hub reading a device opened that way.
+- An NVIDIA GPU under native Linux, an AMD GPU's memory and a Windows GPU's memory on real hardware.
+- Carried over from 1.12.0: RAPL and a battery's draw on real Linux hosts, the NPU under load on Windows, the
+  tray on desktops, the release packages on the Orin, armhf on a real device.
 
 ## 1.12.0 release gate (2026-12-20)
 

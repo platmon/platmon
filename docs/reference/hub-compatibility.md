@@ -2,33 +2,35 @@
 
 > **TL;DR**
 > - Which [platmon-hub](https://github.com/platmon/platmon-hub) release reads which platmon release, and
->   what each pairing was checked by. Current releases: platmon 1.12.0, platmon-hub 1.2.0.
-> - platmon-hub 1.2.0 reads every platmon release from 1.0.0 to 1.12.0, and 1.1.1 from 1.0.0 to 1.8.2. Their
+>   what each pairing was checked by. Current releases: platmon 1.13.0, platmon-hub 1.3.0.
+> - platmon-hub 1.3.0 and 1.2.0 read every platmon release from 1.0.0 on (1.2.0 checked up to 1.12.0), and
+>   1.1.1 from 1.0.0 to 1.8.2. Their
 >   opt-in raw capture needs platmon 1.3.0 or later; older releases have no replay, and Hub 1.1.0 and later
 >   capture their polled documents instead.
-> - CI checks every build of `main` against platmon-hub 1.2.0, pinned by its PyPI hash.
+> - CI checks every build of `main` against platmon-hub 1.3.0, pinned by its PyPI hash.
 
 Hub validates each endpoint's schema, not platmon's application version (platmon-hub's
 [Agent contract](https://github.com/platmon/platmon-hub/blob/main/docs/design/agent-contract.md)); additions
 it does not know are ignored, not errors. A pairing is listed as checked only where one of the checks below
 ran on it.
 
-| platmon | platmon-hub 1.2.0 | platmon-hub 1.1.1 | platmon-hub 1.0.0, 1.1.0 |
-| --- | --- | --- | --- |
-| next release (`main`) | **CI**: every build | not checked | not checked |
-| 1.12.0 | **CI**: every build up to its tag | not checked | not checked |
-| 1.11.0 | **CI**: every build up to its tag | not checked | not checked |
-| 1.10.0 | **CI**: every build up to its tag; **devices**: `hub_check.py` on Windows (#227, 1.9.0's server) | not checked | not checked |
-| 1.9.0 | **CI**: every build up to its tag | **CI**: its builds until 2026-11-15, not its tag | not checked |
-| 1.8.2 | **contract**, 2026-11-15; **devices** (Hub 1.2.0 release) | **CI**: every build up to its tag | not checked |
-| 1.8.1 | **contract**, 2026-11-15 | **CI**: every build up to its tag; **devices** (1.8.1 release gate) | not checked |
-| 1.8.0 | **contract**, 2026-11-15 | **CI**: every build up to its tag | not checked |
-| 1.7.0 | **contract**, 2026-11-15 | **contract**, 2026-11-11 | not checked |
-| 1.6.0 | **contract**, 2026-11-15 | **contract**, 2026-11-11 | not checked |
-| 1.5.0 | **contract**, 2026-11-15 | **contract**, 2026-11-11 | not checked |
-| 1.4.0 | **contract**, 2026-11-15 | **devices** (1.4.0 release gate); **contract**, 2026-11-11 | not checked |
-| 1.3.0 | **declared** | **declared** | **declared**; **devices**, 1.1.0 (1.3.0 release gate) |
-| 1.0.0 to 1.2.1 | **declared**; no replay: sampled capture | **declared**; no replay: sampled capture | **declared**; no replay: sampled capture in 1.1.0, no raw capture in 1.0.0 |
+| platmon | platmon-hub 1.3.0 | platmon-hub 1.2.0 | platmon-hub 1.1.1 | platmon-hub 1.0.0, 1.1.0 |
+| --- | --- | --- | --- | --- |
+| next release (`main`) | **CI**: every build | not checked | not checked | not checked |
+| 1.13.0 | **CI**: every build since 2026-12-24, up to its tag | **CI**: its builds until 2026-12-24, not its tag | not checked | not checked |
+| 1.12.0 | **declared** | **CI**: every build up to its tag | not checked | not checked |
+| 1.11.0 | **declared** | **CI**: every build up to its tag | not checked | not checked |
+| 1.10.0 | **declared** | **CI**: every build up to its tag; **devices**: `hub_check.py` on Windows (#227, 1.9.0's server) | not checked | not checked |
+| 1.9.0 | **declared** | **CI**: every build up to its tag | **CI**: its builds until 2026-11-15, not its tag | not checked |
+| 1.8.2 | **declared** | **contract**, 2026-11-15; **devices** (Hub 1.2.0 release) | **CI**: every build up to its tag | not checked |
+| 1.8.1 | **declared** | **contract**, 2026-11-15 | **CI**: every build up to its tag; **devices** (1.8.1 release gate) | not checked |
+| 1.8.0 | **declared** | **contract**, 2026-11-15 | **CI**: every build up to its tag | not checked |
+| 1.7.0 | **declared** | **contract**, 2026-11-15 | **contract**, 2026-11-11 | not checked |
+| 1.6.0 | **declared** | **contract**, 2026-11-15 | **contract**, 2026-11-11 | not checked |
+| 1.5.0 | **declared** | **contract**, 2026-11-15 | **contract**, 2026-11-11 | not checked |
+| 1.4.0 | **declared** | **contract**, 2026-11-15 | **devices** (1.4.0 release gate); **contract**, 2026-11-11 | not checked |
+| 1.3.0 | **declared** | **declared** | **declared** | **declared**; **devices**, 1.1.0 (1.3.0 release gate) |
+| 1.0.0 to 1.2.1 | **declared**; no replay: sampled capture | **declared**; no replay: sampled capture | **declared**; no replay: sampled capture | **declared**; no replay: sampled capture in 1.1.0, no raw capture in 1.0.0 |
 
 - **CI**: the `native` job of `.github/workflows/test.yml` runs `native/tools/equivalence/hub_contract.py`
   against the server it built, with the Hub release pinned in `native/tools/equivalence/hub-requirements.txt`:
@@ -50,13 +52,13 @@ ran on it.
   ([readiness](../releases/readiness.md#130-release-gate-2026-10-17)).
 - **declared**: the Hub release states the support itself (platmon-hub's `CHANGELOG.md`: "Supports platmon
   Agents 1.0.0–1.3.0" from 1.0.0, with a synthetic 1.3.0 compatibility test there; 1.1.1 is a packaging
-  release of 1.1.0; 1.2.0 keeps "Agents from platmon 1.0.0 on"). No check of the pairing on a platmon
+  release of 1.1.0; 1.2.0 and 1.3.0 keep "Agents from platmon 1.0.0 on"). No check of the pairing on a platmon
   server is recorded in this repository.
 - **sampled capture**: Hub 1.1.0's raw capture level `auto` stores the `/api/stats` and `/api/observations`
   documents it polls when the agent has no replay (platmon before 1.3.0).
 
-Groups a Hub does not store are accepted and not kept: platmon-hub 1.2.0 shows the `processes` observation
-in a node's detail while it is current and stores none of it; 1.1.1 ignores it ([processes.md](processes.md)).
+Groups a Hub does not store are accepted and not kept: platmon-hub 1.2.0 and 1.3.0 show the `processes` observation
+in a node's detail while it is current and store none of it; 1.1.1 ignores it ([processes.md](processes.md)).
 
 An older Hub with a newer platmon is not checked: upgrade the Hub first. When a Hub release reads changed
 answers, raise the pin in `hub-requirements.txt` in the same change, and add a column here.

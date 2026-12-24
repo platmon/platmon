@@ -147,8 +147,8 @@ command, and `/text` and `platmon --once` (both the first 12), with the estimate
 (`/api/observation-samples?group=processes`). Not in `/api/history`: process ids come and
 go, and the history's series slots are already full on some hosts.
 
-platmon-hub 1.2.0 shows the group in a node's detail while it is current (counts and a table of the listed
-processes) and stores none of it: no history, no raw capture. platmon-hub 1.1.1 accepts it and ignores it.
+platmon-hub 1.2.0 and 1.3.0 show the group in a node's detail while it is current (counts and a table of the listed
+processes) and store none of it: no history, no raw capture. platmon-hub 1.1.1 accepts it and ignores it.
 
 ## Containers
 
