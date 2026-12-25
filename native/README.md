@@ -649,6 +649,24 @@ fails the 24 h Orin run of candidate 1 with 30 KiB an hour added to its readings
 restart) and with 74 KiB an hour (94 and 110). A band of the mean plus or minus a few standard deviations
 was not taken: a steady rise widens the band with it, so it never flags a leak.
 
+**How long a release soaks (owner, 2026-12-25).** The 24 h run is two 12 h segments, each judged on its own,
+with the planned restart between them. For a release from 1.14.0 on:
+- by default, `soak --hours 12` on the Orin and on one Windows PC: one full segment, its planned restart after
+  the last reading. On Windows also `soak --accel --hours 20` (about 6 h): there the private bytes can fall
+  through a whole segment (1.12.0: -246 KiB per round in hours 0 to 11) and hide a rise, and the accelerated
+  soak is the one that found the default heap keeping freed memory;
+- `soak --hours 24` on both where the release changes threads, the history or replay buffers, the HTTP server,
+  how memory is allocated, how a value is collected in the background or the Rust version, or adds a platform.
+
+Up to 1.13.0 no 24 h run on record found a defect in its second 12 hours; the failures there (1.10.0 and 1.11.0)
+were accepted. What 12 hours give up is the second reading of the growth: with the scatter of 1.13.0's Windows
+runs (270 to 450 KiB) and no fall to hide it, a rise of 100 KiB per round is flagged in about 83 to 93 % of runs,
+against 97 to 99 % with two segments (simulated). Under 6 plain hours the rule fails a server that does not
+grow in 20 to 30 % of runs.
+
+Start a long run outside any app that updates itself: 1.13.0's first run on the laptop ended after 11 hours
+when, most likely, the app that had started the tool was updated. On Windows, a scheduled task without a time limit.
+
 ### The released Hub (P1-1)
 
 2026-10-22, `native/tools/hub_check.py`, one run per server on the same events: platmon-hub 1.1.1 (the

@@ -1,8 +1,12 @@
 # Release readiness
 
 > **TL;DR**
-> - Release gates and evidence per version, newest first (1.12.0 at the top).
+> - Release gates and evidence per version, newest first (1.13.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
+> - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
+>   GPUs, and more of the collected values on every screen: being prepared (2026-12-24); the checks
+>   on the Orin, a Windows laptop and a desktop with an NVIDIA GPU passed, and the Orin's 24 h soak; the
+>   desktop's failed on one 2.6 s collection step, which the older service beside it had too, accepted by the owner.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: published
 >   2026-12-22 and in the APT repository. CI passed on every merged change; the Orin's user unit and a Windows
@@ -44,6 +48,57 @@
 >   After publishing, the Orin went from 1.6.0 to 1.7.0 with `apt install platmon` (2026-11-03).
 >   Not verified for 1.7.0: the root unit's soak and its sandbox, `hub_check.py`, armhf on a real device
 >   under systemd, `apt upgrade` to it on a real device.
+
+## 1.13.0 release gate (2026-12-24)
+
+Changes since 1.12.0 (CHANGELOG.md): control characters in reported names kept off the terminal (#279); the Linux
+default bind `127.0.0.1`, the Windows built-in default and the container's hardening (#280); `platmon set hub`,
+`unset hub` and `get hub` with the `[http] hubs` key (#281); Needs attention on the web Overview (#282);
+`nvidia-smi` on its own thread, GPU memory and `gpus` (#283); the values already collected on the web page, in
+the `platmon` command, in `/text` and in the Prometheus exporter (#284).
+
+The HTTP API's schema versions are unchanged from 1.12.0; `/api/stats` adds `gpu.memory_used`,
+`gpu.memory_total`, `gpus` and, on Linux, an NVIDIA GPU's `name` and temperature. `platmon.ini` adds `[http] hubs`
+(empty by default), and the Linux default of `[http] bind` changes from `0.0.0.0` to `127.0.0.1`: #280 is marked
+breaking, a major release by the repository's rule (docs/reference/packaging.md); the owner chose 1.13.0 over
+2.0.0 (2026-12-24), with the change first in the changelog and a notice at the upgrade.
+
+Verified for this release so far:
+
+| check | result |
+| --- | --- |
+| CI on each merged PR (#279 to #284) | passed |
+| `hub_contract.py` with platmon-hub 1.3.0, by hand on x86-64, before raising CI's pin from 1.2.0 | passed |
+| CI on #285's head `20259f3` (run 51603115489); its packages are the candidate below | all 52 checks passed |
+| the Orin (L4T R36.5.2), the arm64 deb's server (`3c39e8959b8b3f34`, `SHA256SUMS` OK) as a user unit (`install_user.sh`), beside the production service (1.8.2), 2026-12-24 | `deploy_check.py checks` 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, stop with the `nvidia-smi` probe, end); `gpu` and `power` as the production service gives them (`VDD_IN` 4.48 W), its energy total 63.0 J in 14.0 s; the production service untouched (active, `NRestarts=0`) |
+| the laptop `blake-01` (Core Ultra 7 155H, Windows 11 Home 26300), the zip's server (`24f0aefa758db2c2`) as the candidate service, 2026-12-24 | `windows_check.py checks --previous` 1.12.0's CI server (`120290e6ab25e86d`): 9 of 9 (ready, start, restart, crash, failed start, stop while collecting, stop during replay, upgrade, end); the platmon service (1.8.2) untouched; the integrated Intel Arc GPU gives `memory_used` 0 of 128 MiB, its dedicated memory only |
+| the desktop `YURI` (Core i5-13600KF, GeForce RTX 4070 Ti, driver 610.88, Windows 11 Home 26300), the same server, 2026-12-24 | `windows_check.py checks --previous` 1.12.0's released server (`135785ba53fc55dd`): 9 of 9; the platmon service (1.11.0) untouched |
+| the same, the GPU's values against `nvidia-smi`, idle and with a page drawing at about 39 % (27 and 44 readings, not simultaneous) | under load, means of 38.95 % against 39.16 %, 2454 against 2455 MHz, 2052.6 against 2044.0 MiB used, 46.4 to 50.5 against 46 to 51 °C; `memory_total` 11,994 MiB against 12,282, the difference `nvidia-smi`'s reserved 288 MiB |
+| the desktop's WSL2 (Ubuntu 24.04), the amd64 deb's server (`6581e4db5869cb34`) run without installing it, against the same `nvidia-smi` (47 idle and 35 loaded readings) | `name`, `memory_total` (12,282 MiB), `power_limit` (285 W) and `max_freq` equal; under load, means of 39.23 against 39.20 %, 84.66 against 84.59 W, 2044.1 against 2044.7 MiB, 2457 MHz in both, 46 to 50 °C in both |
+| the Orin, the same server, `soak --hours 24`, 2026-12-24 23:32 to 12-25 23:26 KST, judged by `report` | PASS: no restart (the planned one after hour 11 only), 105,944 Hub-like requests and 2,016 in the concurrent rounds without an error, a lost record or a problem; 84,285 collections, longest step 1.001 s, no gap; settled PSS 11,032 to 11,564 KiB (growth 39 and 28 KiB per round against 64); 6 threads (5 at 1.12.0, one more for `nvidia-smi`) and 4 descriptors throughout; CPU 0.79 to 0.94 %; the production service untouched (active, `NRestarts=0`); the candidate removed (`uninstall_user.sh`) |
+| the desktop, the same server, `soak --hours 24`, 2026-12-24 23:41 to 12-25 23:35 KST, judged by `report` | FAIL on one rule: one collection step of 2.613 s in hour 0 against 1.5 s, below; otherwise no restart (the planned one only), 106,028 Hub-like requests without an error, a lost record or a problem, steps of at most 1.011 s in hours 1 to 23 and no gap; settled private bytes within 25.3 to 26.5 MiB (growth -25 and 7 KiB per round against 64), the reading before the tool's requests -68 and -23; 9 to 10 threads, 167 to 169 handles; CPU 1.28 to 1.98 %; the platmon service (1.11.0) running; the candidate removed |
+| the laptop, the same server, `soak --hours 24`, 2026-12-24 23:31 KST | not finished: the tool ended at 11:27 KST after 11 hourly records, the server still running, below; those hours without an error, a lost record or a problem, steps of at most 1.011 s, settled private bytes 27,396 to 28,820 KiB (-1 KiB per round). Started again on 2026-12-25 12:36 KST; the release does not wait for it |
+
+The desktop's long step: the production service on the same PC, 1.11.0, lost 1.611 s just after 23:58:59.9 KST by the
+readings its Hub stored, and the candidate 1.613 s in the same hour (the tool does not keep a step's time). 1.11.0
+has none of 1.13.0's GPU code, so that code is not needed for it: most likely the whole PC paused. What paused
+it is not known; the comparison with `nvidia-smi` had ended at 23:42. Accepted by the owner (2026-12-25) without
+repeating the soak. Raw: the desktop's `E:\Git\platmon\soak-1.13.0\`.
+
+The laptop's first run: from hour 1 the tool could no longer read the service through `sc.exe`, and the planned
+restart after hour 11 then ended it. The app that had started the tool replaced itself with an update at
+00:49 KST, between the last good reading and the first failed one; most likely that is the cause, not reproduced. The
+second run is started by the Task Scheduler. Raw: the laptop's `D:\platmon-soak-1.13.0\`.
+
+Open:
+
+- The laptop's second 24 h run, until 2026-12-26 12:36 KST.
+- The upgrade from a released version on a device whose `platmon.ini` was never edited (the notice, then
+  `platmon set hub`), and Hub reading a device opened that way.
+- An NVIDIA GPU's driver under native Linux (WSL2 shows `nvidia-smi`'s real output, not the DRM and sleep
+  handling), an AMD GPU's memory, and a host with several GPUs.
+- Carried over from 1.12.0: RAPL and a battery's draw on real Linux hosts, the NPU under load on Windows, the
+  tray on desktops, the release packages on the Orin, armhf on a real device.
 
 ## 1.12.0 release gate (2026-12-20)
 

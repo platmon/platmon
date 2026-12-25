@@ -4,7 +4,13 @@ Versions use MAJOR.MINOR.PATCH. The application version is defined once in
 `VERSION`; Debian packaging revisions use a separate `-N` suffix.
 API schema versions are independent of release versions.
 
-## Unreleased
+## 1.13.0 — 2026-12-24
+
+**One change can need action:** on Linux the service now listens on `127.0.0.1` by default, so a device that
+platmon-hub, a browser or the `platmon` command reads from another machine can stop answering them after the
+upgrade. The second entry says which devices and how to open one again. Also GPU memory and several GPUs, more
+of the collected values on every screen, and security fixes. The HTTP API's schema versions are unchanged from
+1.12.0 (every change to it is an added key); `platmon.ini` gains one key, `[http] hubs`, empty by default.
 
 - **`platmon set hub ADDRESS...`, `platmon unset hub [ADDRESS...]`, `platmon get hub`** let platmon-hub (or a browser)
   on the named machines read a device, up to 16 of them, and no other machine: they write the new `[http] hubs` key
