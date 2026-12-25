@@ -30,6 +30,8 @@ fn unescape(field: &str) -> String {
 }
 
 struct Mount {
+    /// the mount ID (field 1), what fdinfo calls mnt_id
+    id: i64,
     major: i64,
     minor: i64,
     path: String,
@@ -57,9 +59,10 @@ fn parse_mountinfo(text: &str) -> (Vec<Mount>, Vec<String>) {
                 return None;
             }
             let (major, minor) = (py_int(nums[0])?, py_int(nums[1])?);
+            let id = py_int(f[0])?;
             let source = unescape(f.get(sep + 2)?);
             let read_only = f.get(sep + 3)?.split(',').any(|o| o == "ro");
-            Some(Some(Mount { major, minor, path: unescape(f[4]), read_only, fstype: fstype.into(), source }))
+            Some(Some(Mount { id, major, minor, path: unescape(f[4]), read_only, fstype: fstype.into(), source }))
         })();
         match parsed {
             Some(Some(m)) => mounts.push(m),
@@ -99,9 +102,16 @@ fn parent_of(name: &str) -> std::io::Result<Option<String>> {
     Ok(Some(dir.rsplit('/').next().unwrap_or(dir).to_string()))
 }
 
+/// The ID of the mount an open descriptor is on (proc_pid_fdinfo(5)), None when it cannot be read.
+fn mount_id(fd: libc::c_int) -> Option<i64> {
+    let text = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", fd)).ok()?;
+    py_int(text.lines().find_map(|l| l.strip_prefix("mnt_id:"))?)
+}
+
 /// storage.filesystem_capacity: (f_blocks, f_bfree, f_bavail, f_frsize) of path once it is pinned and
-/// checked to be on device.
-fn capacity(path: &str, device: (i64, i64)) -> std::io::Result<(u64, u64, u64, u64)> {
+/// checked to be on device. btrfs gives every subvolume a device number of its own, which is not the
+/// filesystem's in mountinfo: with btrfs_mount, that mount's ID, being on that mount is enough.
+fn capacity(path: &str, device: (i64, i64), btrfs_mount: Option<i64>) -> std::io::Result<(u64, u64, u64, u64)> {
     let c = std::ffi::CString::new(&*sysfs::at(path)).map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
     unsafe {
         let fd = libc::open(c.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW);
@@ -113,7 +123,8 @@ fn capacity(path: &str, device: (i64, i64)) -> std::io::Result<(u64, u64, u64, u
             if libc::fstat(fd, &mut st) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            if (libc::major(st.st_dev) as i64, libc::minor(st.st_dev) as i64) != device {
+            if (libc::major(st.st_dev) as i64, libc::minor(st.st_dev) as i64) != device
+                && (btrfs_mount.is_none() || mount_id(fd) != btrfs_mount) {
                 return Err(std::io::Error::from_raw_os_error(libc::ESTALE));
             }
             let mut v: libc::statvfs = std::mem::zeroed();
@@ -147,7 +158,7 @@ pub fn storage(g: &mut Group) -> Value {
         g.note(target, "invalid_data", Some(MOUNTINFO.into()));
     }
     // one entry per filesystem, however many mount points show it
-    let mut filesystems: Vec<((i64, i64), Value, Vec<(String, bool)>)> = Vec::new();
+    let mut filesystems: Vec<((i64, i64), Value, Vec<(String, bool, Option<i64>)>)> = Vec::new();
     for m in mounts {
         if !LOCAL_FS.contains(&m.fstype.as_str()) || !m.source.starts_with("/dev/") {
             continue;
@@ -161,12 +172,13 @@ pub fn storage(g: &mut Group) -> Value {
                                             ("used_bytes", Value::Null), ("available_bytes", Value::Null)]), vec![]));
             filesystems.len() - 1
         });
-        filesystems[pos].2.push((m.path, m.read_only));
+        let btrfs_mount = (m.fstype == "btrfs").then_some(m.id);
+        filesystems[pos].2.push((m.path, m.read_only, btrfs_mount));
     }
     for (key, fs, mounts) in filesystems.iter_mut() {
         let label = match fs.get("device") { Some(Value::Str(d)) if !d.is_empty() => d.clone(), _ => format!("{}:{}", key.0, key.1) };
-        for (index, (path, _)) in mounts.iter().enumerate() {
-            match capacity(path, *key) {
+        for (index, (path, _, btrfs_mount)) in mounts.iter().enumerate() {
+            match capacity(path, *key, *btrfs_mount) {
                 Ok((blocks, free, avail, frsize)) => {
                     g.got(());
                     fs.set("total_bytes", Value::Big(blocks as u128 * frsize as u128));
@@ -189,7 +201,7 @@ pub fn storage(g: &mut Group) -> Value {
                 }
             }
         }
-        fs.set("mount_points", Value::Arr(mounts.iter().map(|(p, ro)| obj(vec![("path", p.as_str().into()), ("read_only", Value::Bool(*ro))])).collect()));
+        fs.set("mount_points", Value::Arr(mounts.iter().map(|(p, ro, _)| obj(vec![("path", p.as_str().into()), ("read_only", Value::Bool(*ro))])).collect()));
     }
     let mut sorted_names: Vec<&((i64, i64), (String, i64))> = names.iter().collect();
     sorted_names.sort_by(|a, b| a.1 .0.cmp(&b.1 .0));
@@ -207,7 +219,7 @@ pub fn storage(g: &mut Group) -> Value {
             }
         };
         let points = filesystems.iter().find(|(k, _, _)| *k == (*major, *minor))
-            .map_or(vec![], |(_, _, m)| m.iter().map(|(p, _)| Value::from(p.as_str())).collect());
+            .map_or(vec![], |(_, _, m)| m.iter().map(|(p, _, _)| Value::from(p.as_str())).collect());
         g.got(());
         partitions.push(obj(vec![("name", name.as_str().into()), ("disk", parent.into()), ("major", (*major).into()),
                                  ("minor", (*minor).into()), ("size_bytes", (*size).into()), ("mount_points", Value::Arr(points))]));
@@ -396,6 +408,23 @@ mod tests {
     }
 
     #[test]
+    fn a_btrfs_subvolume_has_a_device_number_of_its_own() {
+        use std::os::fd::AsRawFd;
+        let root = Root::new(0);
+        root.put(PARTITIONS, "major minor  #blocks  name\n\n");
+        root.mkdir("/data");
+        let id = mount_id(std::fs::File::open(root.path("/data")).unwrap().as_raw_fd()).unwrap();
+        // the filesystem's number in mountinfo (0:43) is not the one fstat gives for the directory
+        for (fstype, mount, read) in [("btrfs", id, true), ("btrfs", id + 1, false), ("ext4", id, false)] {
+            root.put(MOUNTINFO, format!("{} 1 0:43 /@ /data rw - {} /dev/sdb rw\n", mount, fstype));
+            let (out, status) = observe_storage();
+            let total = out.get("filesystems").unwrap().get_index(0).unwrap().get("total_bytes").unwrap().clone();
+            assert_eq!(!total.is_null(), read, "{} {}", fstype, mount); // another mount there meanwhile: never read as this one
+            assert_eq!(status.to_string(false).contains("mount_changed"), !read, "{} {}", fstype, mount);
+        }
+    }
+
+    #[test]
     fn real_host_observation() {
         let (out, status) = observe_storage();
         assert!(["\"ok\"", "\"partial\"", "\"unavailable\""].contains(&status.get("state").unwrap().to_string(false).as_str()));
@@ -454,7 +483,7 @@ mod tests {
         root.mkdir("/mount");
         let dev = tree_dev(&root);
         root.chmod("/mount", 0);
-        let got = capacity("/mount", dev);
+        let got = capacity("/mount", dev, None);
         root.chmod("/mount", 0o700);
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
         let c = std::ffi::CString::new(root.path("/mount").to_str().unwrap()).unwrap();
@@ -469,9 +498,9 @@ mod tests {
         let dev = tree_dev(&root);
         root.put("/file", "x");
         root.link("/link", root.dir.to_str().unwrap());
-        assert!(capacity("/file", dev).is_err() && capacity("/link", dev).is_err());
+        assert!(capacity("/file", dev, None).is_err() && capacity("/link", dev, None).is_err());
         root.mkdir("/dir");
-        assert!(capacity("/dir", dev).is_ok());
-        assert_eq!(capacity("/dir", (dev.0, dev.1 + 1)).err().unwrap().raw_os_error(), Some(libc::ESTALE)); // never queried as the old one
+        assert!(capacity("/dir", dev, None).is_ok());
+        assert_eq!(capacity("/dir", (dev.0, dev.1 + 1), None).err().unwrap().raw_os_error(), Some(libc::ESTALE)); // never queried as the old one
     }
 }
