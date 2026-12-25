@@ -10,7 +10,8 @@ ExecStart=/usr/lib/platmon-candidate/platmon-server serve /etc/platmon-candidate
 Environment=PATH=/usr/lib/platmon-candidate/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 DynamicUser=yes
 ProtectSystem=strict
-ProtectHome=yes
+ProtectHome=read-only
+InaccessiblePaths=-/root -/run/user
 NoNewPrivileges=yes
 Restart=on-failure
 RestartSec=5

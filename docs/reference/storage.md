@@ -76,6 +76,10 @@ Only mounts whose source is a `/dev/` device and whose type is a local disk file
   filesystems (`proc`, `sysfs`, `cgroup`, ...): they are memory, layers or read-only images, not disk
   space.
 
+A separate `/home` filesystem is listed because the packaged service sees `/home` read-only
+(`ProtectHome=read-only`); up to 1.13.0 the unit hid it (`ProtectHome=yes`), and the filesystem was missing.
+Filesystems mounted at or under `/root` and `/run/user` stay hidden from the service and are not listed.
+
 The mount namespace is platmon's own (which is why `read_only` comes from the filesystem, not the
 mount): in a container (as in `deploy/docker/compose.yaml`) that is the container's
 mounts (its overlay root is left out; the host's root bind-mounted at `/host/root` is listed with that
@@ -141,7 +145,8 @@ per-directory usage, network filesystems. Numeric capacity history is available 
 
 Capacity is read through one read-only directory descriptor. The descriptor's `st_dev` is checked
 against mountinfo's major/minor before `fstatvfs`; a mismatch is `mount_changed` and all capacity
-numbers stay null. The descriptor is closed on success and failure. A mount renamed or unmounted
+numbers stay null. On btrfs every subvolume has a device number of its own, which mountinfo does not list:
+there the descriptor must instead be on the mount that mountinfo listed (`mnt_id` in `/proc/self/fdinfo`). The descriptor is closed on success and failure. A mount renamed or unmounted
 after opening cannot redirect that descriptor to another filesystem. The final path component must
 be a directory, not a symlink. Opening requires directory read permission: a mount visible in mountinfo
 but not readable by the service is reported unavailable with `permission_denied` instead of guessing.
