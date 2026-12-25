@@ -54,8 +54,9 @@ interface; a configuration that says so keeps it). Whoever can reach that port c
 Not collected or served: command lines, environment variables, file contents, IP or MAC addresses, SSIDs,
 serial numbers.
 
-The packaged service runs as a systemd dynamic user with `ProtectSystem=strict`, `ProtectHome=yes` and
-`NoNewPrivileges=yes`. The server accepts at most 32 connections and 8 from one address, gives a request 10 s in all, and limits
+The packaged service runs as a systemd dynamic user with `ProtectSystem=strict`, `ProtectHome=read-only`
+and `NoNewPrivileges=yes`; `/root` and `/run/user` are inaccessible to it. It sees `/home` read-only, to report a separate
+`/home` filesystem's capacity, and reads no file there; file permissions apply to it as to any other unprivileged user. The server accepts at most 32 connections and 8 from one address, gives a request 10 s in all, and limits
 a line to 64 KiB and a request to 100 headers.
 
 ## What counts as a vulnerability

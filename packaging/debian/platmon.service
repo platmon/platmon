@@ -6,7 +6,9 @@ After=network.target
 ExecStart=/usr/lib/platmon/platmon-server serve /etc/platmon/platmon.ini --web /usr/share/platmon/frontends/web --app-version @VERSION@
 DynamicUser=yes
 ProtectSystem=strict
-ProtectHome=yes
+# not yes: that unmounts a separate /home from the service, which could then not report its capacity
+ProtectHome=read-only
+InaccessiblePaths=-/root -/run/user
 NoNewPrivileges=yes
 Restart=on-failure
 RestartSec=5

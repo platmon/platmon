@@ -3,7 +3,7 @@
 # staged directory, as the login user). The same two units in the login user's systemd, on the same INI and
 # port; the binary under ~/.local/lib/platmon-candidate, the INI under ~/.config/platmon-candidate. The units are
 # install.sh's with the login user in its own user namespace (PrivateUsers=yes) in place of DynamicUser, and
-# ProtectHome=read-only in place of yes (the binary is in the home directory). Nothing is enabled or started;
+# without InaccessiblePaths. Nothing is enabled or started;
 # platmon.service, /etc/platmon and /usr/share/platmon are read, never changed. Refuses if anything of a
 # previous install is there. deploy_check.py --user drives these units.
 set -euo pipefail
@@ -21,9 +21,9 @@ grep -Eqx 'bind = (0\.0\.0\.0|127\.0\.0\.1)' /etc/platmon/platmon.ini && grep -q
 for u in $units; do
   sed -e 's|/usr/lib/platmon-candidate|%h/.local/lib/platmon-candidate|g' \
       -e 's|/etc/platmon-candidate|%h/.config/platmon-candidate|g' \
-      -e 's/^DynamicUser=yes$/PrivateUsers=yes/' -e 's/^ProtectHome=yes$/ProtectHome=read-only/' "$u" > "$u.user"
+      -e 's/^DynamicUser=yes$/PrivateUsers=yes/' -e '/^InaccessiblePaths=/d' "$u" > "$u.user"
   grep -qx 'PrivateUsers=yes' "$u.user" && grep -qx 'ProtectHome=read-only' "$u.user" \
-    || { echo "$u: no 'DynamicUser=yes' or 'ProtectHome=yes' line to change" >&2; exit 1; }
+    || { echo "$u: no 'DynamicUser=yes' line to change, or no 'ProtectHome=read-only'" >&2; exit 1; }
 done
 install -d -m 0755 "$lib" "$lib/fakebin" "$etc" "$dir"
 install -m 0755 platmon-server "$lib/"

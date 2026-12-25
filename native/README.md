@@ -250,7 +250,7 @@ with the package's Python server; `uninstall.sh` still removes that unit where a
 Where the owner cannot run `install.sh` (its sudo needs the password on a terminal), `install_user.sh` puts
 the same two units in the login user's systemd, the binary and the INI under the home directory, and
 `deploy_check.py --user` drives them without sudo. They run as the login user in its own user namespace
-(`PrivateUsers=yes`) instead of a DynamicUser, with `ProtectHome=read-only` instead of `yes`; the rest of
+(`PrivateUsers=yes`) instead of a DynamicUser, without `InaccessiblePaths`; the rest of
 the hardening, the INI, the port and every check are the same. For a soak longer than the login, turn on
 linger (`loginctl enable-linger`). `uninstall_user.sh` removes them.
 

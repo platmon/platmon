@@ -4,6 +4,14 @@ Versions use MAJOR.MINOR.PATCH. The application version is defined once in
 `VERSION`; Debian packaging revisions use a separate `-N` suffix.
 API schema versions are independent of release versions.
 
+## Unreleased
+
+- **Storage: btrfs filesystems have their capacity.** Mounted as a subvolume (Fedora's default layout), a btrfs
+  filesystem was listed with "capacity unknown" and the storage group was `partial` (`mount_changed`).
+- **Storage: a separate `/home` filesystem is listed.** The packaged unit hid `/home` from the service
+  (`ProtectHome=yes`), so its filesystem was missing from every view. The unit now has `ProtectHome=read-only`, with
+  `/root` and `/run/user` still inaccessible; the service reads the filesystem's size there, never a file.
+
 ## 1.13.0 — 2026-12-24
 
 **One change can need action:** on Linux the service now listens on `127.0.0.1` by default, so a device that
