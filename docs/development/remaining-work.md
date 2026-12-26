@@ -1,7 +1,7 @@
 # Remaining work
 
 > **TL;DR**
-> - What is still open, checked against the repository on 2026-12-24 (1.12.0 released, 1.13.0 being prepared); the evidence for
+> - What is still open, checked against the repository on 2026-12-26 (1.13.0 released); the evidence for
 >   each release is in [release readiness](../releases/readiness.md).
 > - 1.8.0 (owner, 2026-11-03 and 2026-11-12), released 2026-11-12: the experimental Windows zip together with
 >   `.rpm` release files and battery follow-ups; 1.8.1, the frontends' design on its server, released
@@ -73,8 +73,8 @@ estimate), the NPU on Windows and the tray's icon; its gate is in
 1.13.0 (owner, 2026-12-24) releases what `main` gained after 1.12.0: the Linux default bind `127.0.0.1`,
 `platmon set hub`, the control-character and container fixes, GPU memory and several GPUs, and more of the
 collected values on every screen; the owner chose 1.13.0 over 2.0.0 for the changed default. Its gate is in
-[release readiness](../releases/readiness.md#1130-release-gate-2026-12-24). The tag waits for its checks on
-devices.
+[release readiness](../releases/readiness.md#1130-release-gate-2026-12-24). Its checks and
+24 h soaks on the Orin and two Windows PCs are done, one reading accepted. Published 2026-12-26, in the APT repository.
 
 ## Windows build (2026-10-26)
 
