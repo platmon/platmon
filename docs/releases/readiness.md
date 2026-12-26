@@ -4,9 +4,10 @@
 > - Release gates and evidence per version, newest first (1.13.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
 > - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
->   GPUs, and more of the collected values on every screen: being prepared (2026-12-24); the checks
->   on the Orin, a Windows laptop and a desktop with an NVIDIA GPU passed, and the Orin's 24 h soak; the
->   desktop's failed on one 2.6 s collection step, which the older service beside it had too, accepted by the owner.
+>   GPUs, and more of the collected values on every screen: published
+>   2026-12-26 and in the APT repository. CI passed on every merged change; the checks passed on the Orin, a Windows
+>   laptop and a desktop with an NVIDIA GPU, and the Orin's and the laptop's 24 h soaks; the desktop's failed on one
+>   2.6 s collection step, which the older service beside it had too, accepted by the owner.
 > - 1.12.0, energy (power scopes, energy totals, RAPL, a battery's draw, the NVIDIA GPU's power,
 >   `platmon measure`), the NPU on Windows and an experimental per-process power estimate: published
 >   2026-12-22 and in the APT repository. CI passed on every merged change; the Orin's user unit and a Windows
@@ -63,7 +64,7 @@ The HTTP API's schema versions are unchanged from 1.12.0; `/api/stats` adds `gpu
 breaking, a major release by the repository's rule (docs/reference/packaging.md); the owner chose 1.13.0 over
 2.0.0 (2026-12-24), with the change first in the changelog and a notice at the upgrade.
 
-Verified for this release so far:
+Verified for this release:
 
 | check | result |
 | --- | --- |
@@ -77,7 +78,8 @@ Verified for this release so far:
 | the desktop's WSL2 (Ubuntu 24.04), the amd64 deb's server (`6581e4db5869cb34`) run without installing it, against the same `nvidia-smi` (47 idle and 35 loaded readings) | `name`, `memory_total` (12,282 MiB), `power_limit` (285 W) and `max_freq` equal; under load, means of 39.23 against 39.20 %, 84.66 against 84.59 W, 2044.1 against 2044.7 MiB, 2457 MHz in both, 46 to 50 °C in both |
 | the Orin, the same server, `soak --hours 24`, 2026-12-24 23:32 to 12-25 23:26 KST, judged by `report` | PASS: no restart (the planned one after hour 11 only), 105,944 Hub-like requests and 2,016 in the concurrent rounds without an error, a lost record or a problem; 84,285 collections, longest step 1.001 s, no gap; settled PSS 11,032 to 11,564 KiB (growth 39 and 28 KiB per round against 64); 6 threads (5 at 1.12.0, one more for `nvidia-smi`) and 4 descriptors throughout; CPU 0.79 to 0.94 %; the production service untouched (active, `NRestarts=0`); the candidate removed (`uninstall_user.sh`) |
 | the desktop, the same server, `soak --hours 24`, 2026-12-24 23:41 to 12-25 23:35 KST, judged by `report` | FAIL on one rule: one collection step of 2.613 s in hour 0 against 1.5 s, below; otherwise no restart (the planned one only), 106,028 Hub-like requests without an error, a lost record or a problem, steps of at most 1.011 s in hours 1 to 23 and no gap; settled private bytes within 25.3 to 26.5 MiB (growth -25 and 7 KiB per round against 64), the reading before the tool's requests -68 and -23; 9 to 10 threads, 167 to 169 handles; CPU 1.28 to 1.98 %; the platmon service (1.11.0) running; the candidate removed |
-| the laptop, the same server, `soak --hours 24`, 2026-12-24 23:31 KST | not finished: the tool ended at 11:27 KST after 11 hourly records, the server still running, below; those hours without an error, a lost record or a problem, steps of at most 1.011 s, settled private bytes 27,396 to 28,820 KiB (-1 KiB per round). Started again on 2026-12-25 12:36 KST; the release does not wait for it |
+| the laptop, the same server, `soak --hours 24`, 2026-12-24 23:31 KST | not finished: the tool ended at 11:27 KST after 11 hourly records, the server still running, below; those hours without an error, a lost record or a problem, steps of at most 1.011 s, settled private bytes 27,396 to 28,820 KiB (-1 KiB per round). Started again, the next line |
+| the laptop again, the same server, checks 9 of 9 and `soak --hours 24`, 2026-12-25 12:36 to 12-26 12:30 KST, judged by `report` (after the release) | PASS: no restart (the planned one only), 106,022 Hub-like requests and 2,016 in the concurrent rounds without an error, a lost record or a problem; 84,312 collections, longest step 1.011 s, no gap; settled private bytes 27,292 to 29,180 KiB (growth 33 and 22 KiB per round against 64), the reading before the tool's requests -22 and -65; 10 to 11 threads, 208 to 210 handles; CPU 0.87 to 1.41 %; the platmon service (1.8.2) running |
 
 The desktop's long step: the production service on the same PC, 1.11.0, lost 1.611 s just after 23:58:59.9 KST by the
 readings its Hub stored, and the candidate 1.613 s in the same hour (the tool does not keep a step's time). 1.11.0
@@ -88,11 +90,20 @@ repeating the soak. Raw: the desktop's `E:\Git\platmon\soak-1.13.0\`.
 The laptop's first run: from hour 1 the tool could no longer read the service through `sc.exe`, and the planned
 restart after hour 11 then ended it. The app that had started the tool replaced itself with an update at
 00:49 KST, between the last good reading and the first failed one; most likely that is the cause, not reproduced. The
-second run is started by the Task Scheduler. Raw: the laptop's `D:\platmon-soak-1.13.0\`.
+second run was started by the Task Scheduler and read the service in every hour. Raw: the laptop's `D:\platmon-soak-1.13.0\` and
+`D:\platmon-soak-1.13.0-run2\`.
+
+The release (2026-12-26, the owner's go-ahead the same day):
+
+| check | result |
+| --- | --- |
+| CI on #285's head `d3e8b25` and `main` at `1a94048` (run 51852144388) | all passed |
+| the release: release run 51853103377 from the tag `v1.13.0` (`1a94048`), 15 files; `SHA256SUMS` of the downloaded draft; the attestations of the arm64 deb and the Windows zip; the notes; the assets' digests before publishing and after | all jobs passed at the first attempt; `sha256sum -c` OK; attestations verified; the CHANGELOG section; published 2026-12-25 22:01 UTC with the 15 digests unchanged |
+| the released servers against the soaked ones | aarch64 `3c39e8959b8b3f34`, the Orin's: the same bytes (the arm64 deb is the CI deb, `12b99a07`); the zip's `platmon-server.exe` (`4a830bd663858abd`) differs from the soaked `24f0aefa758db2c2` in 28 bytes, where the link time and the debug identifier are, as in earlier releases |
+| the APT repository (platmon.github.io run 51854494788, approved by the owner; commit `efca621`), its `Packages` read for amd64, arm64 and armhf | `platmon` and `platmon-frontend` 1.13.0-1 for each architecture, with the SHA-256 of the released `.deb` files |
 
 Open:
 
-- The laptop's second 24 h run, until 2026-12-26 12:36 KST.
 - The upgrade from a released version on a device whose `platmon.ini` was never edited (the notice, then
   `platmon set hub`), and Hub reading a device opened that way.
 - An NVIDIA GPU's driver under native Linux (WSL2 shows `nvidia-smi`'s real output, not the DRM and sleep
