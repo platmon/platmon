@@ -9,7 +9,7 @@
 > - Neither triggers a collection: they read what the service last published; `/text` gives the plain
 >   screen over HTTP.
 > - The tray (`platmon-tray [host]`) shows the state as one icon with the readings or the attention list as
->   its tooltip; on Linux it starts only after `platmon-tray --autostart`, on Windows the installer starts it.
+>   its tooltip; on Linux it starts only after `platmon-tray --autostart`, on Windows the installer starts it, right away and at every login.
 
 The collector publishes a snapshot in the background. The standalone terminal client,
 web dashboard and plain-text endpoint display those published values without launching
@@ -214,8 +214,11 @@ installed. Without a StatusNotifierWatcher on the session bus it says so in one 
 code 3. The package starts nothing by itself: `--autostart` writes
 `~/.config/autostart/platmon-tray.desktop` (`$XDG_CONFIG_HOME` respected) for your user only.
 
-**Windows** (the installer and the zip): `platmon-tray.exe`. The installer starts it at every user's
-login (HKLM `Run`) from the next login on; uninstalling removes that. From the zip it starts only when
+**Windows** (the installer and the zip): `platmon-tray.exe`. The installer, when double-clicked, starts it
+as it finishes, for the user at the desktop and without administrator rights, and at every user's
+login (HKLM `Run`); uninstalling closes it and removes that. A silent installation (`msiexec /qn`) starts it
+from the next login on only; a silent upgrade closes a running tray and starts it again. One tray runs per host: starting
+it again replaces the one running. From the zip it starts only when
 run, or at your login after `platmon-tray --autostart` (HKCU `Run`; `--no-autostart` removes it, not the
 installer's entry). There is no menu to quit it: Task Manager ends it, and Settings > Apps > Startup
 turns the login start off.

@@ -32,7 +32,9 @@
 - the installer (package_msi.py), built for VERSION and for the next patch release: msiexec installs the service
   (automatic, the guide's command line and recovery actions, the failure-actions flag), the event log source,
   the folder on the system PATH and the tray's HKLM Run value, and it serves; the next release upgrades it keeping
-  an edited platmon.ini; the older package is refused (1603); removal leaves platmon.ini only. Skipped as the scripts are.
+  an edited platmon.ini; the older package is refused (1603); removal leaves platmon.ini only. The tray:
+  a silent installation starts none, a silent upgrade starts the running one again, a removal closes it, an
+  installation with a UI starts it, and a second start replaces the first. Skipped as the scripts are.
 The INI files serve and the service read (platmon-smoke.ini, platmon-service.ini, in the current directory)
 and the zip's folders are removed after each part, whatever its result."""
 import json
@@ -398,7 +400,7 @@ def zip_scripts(binary, check, sc):
 def msi_installer(binary, check, sc):
     """The installer (package_msi.py) for this binary, as VERSION and as the next patch release: install, the
     service with its recovery actions, the event log source and the PATH entry; an upgrade keeping an edited
-    platmon.ini; the older package refused; removal leaving platmon.ini only."""
+    platmon.ini; the older package refused; removal leaving platmon.ini only; when the tray starts and stops."""
     port, dest = 9797, Path(os.environ["ProgramFiles"]) / "platmon"
     if get(port, "/api/status") != (None, None) or sc("query", "platmon").returncode == 0 or dest.exists():
         print(f"skip  the installer: port {port}, a platmon service or {dest} is already there")
@@ -413,8 +415,8 @@ def msi_installer(binary, check, sc):
     codes = {r: dict(tables(members(ROOT, server, command, tray, r), r)["Property"])["ProductCode"] for r in packages}
     key = r"SYSTEM\CurrentControlSet\Services\EventLog\Application\platmon"
 
-    def msiexec(*args):
-        return subprocess.run(["msiexec.exe", *args, "/qn", "/l*v", str(folder / f"msiexec-{time.monotonic_ns()}.log")],
+    def msiexec(*args, ui=("/qn",)):
+        return subprocess.run(["msiexec.exe", *args, *ui, "/norestart", "/l*v", str(folder / f"msiexec-{time.monotonic_ns()}.log")],
                               capture_output=True, timeout=10 * TIMEOUT).returncode
 
     def event_source():
@@ -430,6 +432,24 @@ def msi_installer(binary, check, sc):
                 return winreg.QueryValueEx(k, "platmon-tray")
         except OSError:
             return None
+
+    def trays():
+        out = subprocess.run(["tasklist.exe", "/fi", "imagename eq platmon-tray.exe", "/fo", "csv", "/nh"],
+                             capture_output=True, text=True, errors="replace").stdout
+        return {int(pid) for pid in re.findall(r'^"platmon-tray\.exe","(\d+)"', out, re.M)} - others
+
+    others = set()
+    others = trays()  # not this test's
+
+    def one_tray(before=frozenset()):
+        """The one tray's process id once there is exactly one and it is not of before; else what there is."""
+        deadline = time.monotonic() + TIMEOUT
+        while time.monotonic() < deadline:
+            now = trays()
+            if len(now) == 1 and not now & set(before):
+                return now
+            time.sleep(0.5)
+        return trays()
 
     def on_path():
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as k:
@@ -450,6 +470,10 @@ def msi_installer(binary, check, sc):
               and on_path() and (dest / "platmon.exe").is_file() and not (dest / "cli.py").exists()
               and (dest / "platmon-tray.exe").is_file() and tray_at_login() == (f'"{dest}\\platmon-tray.exe"', winreg.REG_SZ)
               and not (dest / "install-service.cmd").exists(), f"exit {code}\n" + config + failure + json.dumps(status))
+        check("installer: a silent installation starts no tray", not trays(), str(trays()))
+        subprocess.Popen([str(dest / "platmon-tray.exe")])
+        first = one_tray()
+        time.sleep(3)  # its window and its restart registration
         with open(dest / "platmon.ini", "a") as f:
             f.write("; edited\n")
         code = msiexec("/i", str(packages[newer]))
@@ -457,13 +481,30 @@ def msi_installer(binary, check, sc):
         check("installer: upgrade", code == 0 and (dest / "platmon.ini").read_text().endswith("; edited\n")
               and bool(status) and status.get("ready") is True and sc("query", "platmon").returncode == 0,
               f"exit {code}\n" + json.dumps(status))
+        second = one_tray(first)
+        check("installer: a silent upgrade starts the running tray again", len(first) == len(second) == 1 and first != second,
+              f"{first} {second}")
         code = msiexec("/i", str(packages[release]))
         check("installer: an older package refused", code == 1603 and (ready(port) or {}).get("ready") is True, f"exit {code}")
         code = msiexec("/x", str(packages[newer]))
         check("installer: removal", code == 0 and sc("query", "platmon").returncode != 0
               and get(port, "/api/status") == (None, None) and event_source() is None and not on_path() and tray_at_login() is None
-              and sorted(p.name for p in dest.iterdir()) == ["platmon.ini"], f"exit {code}")
+              and sorted(p.name for p in dest.iterdir()) == ["platmon.ini"] and not trays(), f"exit {code} {trays()}")
+        code = msiexec("/i", str(packages[release]), ui=())  # as a double-click: with a UI, which has no dialogs
+        first = one_tray()
+        check("installer: an installation with a UI starts the tray", code == 0 and len(first) == 1, f"exit {code} {first}")
+        time.sleep(3)
+        subprocess.Popen([str(dest / "platmon-tray.exe")])
+        second = one_tray(first)
+        check("a second tray replaces the first", len(second) == 1 and first != second, f"{first} {second}")
+        time.sleep(3)
+        code = msiexec("/i", str(packages[newer]), ui=())
+        third = one_tray(second)
+        check("installer: an upgrade with a UI replaces the tray", code in (0, 3010) and len(third) == 1 and third != second,
+              f"exit {code} {second} {third}")
     finally:
+        for pid in trays():
+            subprocess.run(["taskkill.exe", "/f", "/pid", str(pid)], capture_output=True)
         for c in codes.values():
             msiexec("/x", c)
         sc("stop", "platmon")

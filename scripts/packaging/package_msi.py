@@ -10,7 +10,8 @@ What it installs, with MSI's own tables and no custom action DLL: the zip's serv
 127.0.0.1), the web page, the licenses, the platmon command (platmon.exe) and the tray (platmon-tray.exe) in
 C:\\Program Files\\platmon; the service platmon (LocalSystem, automatic) with the guide's recovery actions,
 started at the end; the event log source and the tray at every user's login (HKLM Run, Registry); the folder on
-the system PATH (Environment). The
+the system PATH (Environment). Installed by double-click, the tray also starts at the end, as the user (StartTray);
+/qn and /qb start nothing. The
 failure-actions flag is MsiServiceConfig's; the restart actions are the guide's sc.exe failure line, run by
 one deferred action from System32 (MsiServiceConfigFailureActions fails with access denied for restart
 actions: Windows Installer opens the service without SERVICE_START, which ChangeServiceConfig2 needs for them). An edited platmon.ini is kept on upgrade and
@@ -82,7 +83,7 @@ EXECUTE = [("FindRelatedProducts", 25), ("LaunchConditions", 100), ("CostInitial
            ("ConfigureRecovery", 5860), ("StartServices", 5900), ("RegisterProduct", 6100), ("PublishFeatures", 6300), ("PublishProduct", 6400),
            ("InstallFinalize", 6600)]
 UI = [("FindRelatedProducts", 25), ("LaunchConditions", 100), ("CostInitialize", 800), ("FileCost", 900),
-      ("CostFinalize", 1000), ("ExecuteAction", 1300)]
+      ("CostFinalize", 1000), ("ExecuteAction", 1300), ("StartTray", 1310)]
 
 
 def msi_version(release):
@@ -147,6 +148,12 @@ def tables(files, release):
     # (34), deferred (1024), as LocalSystem (2048); a failure fails the installation
     t["CustomAction"].append(("ConfigureRecovery", 34 | 1024 | 2048, "System64Folder",
                               '"[System64Folder]sc.exe" failure platmon reset= 86400 actions= restart/5000/restart/5000/restart/60000'))
+    # the tray right after the installation, not only from the next login: in the UI sequence, which /qn and /qb skip
+    # and which goes on only after ExecuteAction succeeded. Through Explorer, so that it runs as the desktop's user
+    # without administrator rights also when msiexec was started from an administrator shell. An executable in a
+    # directory (34), not waited for and its result ignored (128 + 64)
+    t["CustomAction"].append(("StartTray", 34 | 128 | 64, "INSTALLDIR",
+                              '"[WindowsFolder]explorer.exe" "[INSTALLDIR]platmon-tray.exe"'))
     # sc.exe failureflag platmon 1: also after an error exit, not only a crash (SERVICE_CONFIG_FAILURE_ACTIONS_FLAG)
     t["MsiServiceConfig"].append(("platmon_failureflag", "platmon", 1, 4, "1", server))
     # HKLM (2); "#%": REG_EXPAND_SZ, so %SystemRoot% stays for Windows to expand
@@ -161,9 +168,9 @@ def tables(files, release):
                      (UPGRADE_CODE, release, None, None, 2, None, "NEWERFOUND")]
     t["LaunchCondition"] += [("VersionNT64", "platmon needs 64-bit Windows."),
                              ("NOT NEWERFOUND", "A newer platmon is already installed.")]
-    when = {"ConfigureRecovery": 'NOT REMOVE~="ALL"'}  # not on removal: the service is being deleted
+    when = dict.fromkeys(("ConfigureRecovery", "StartTray"), 'NOT REMOVE~="ALL"')  # not on removal: both are being deleted
     t["InstallExecuteSequence"] += [(a, when.get(a), s) for a, s in EXECUTE]
-    t["InstallUISequence"] += [(a, None, s) for a, s in UI]
+    t["InstallUISequence"] += [(a, when.get(a), s) for a, s in UI]
     return t
 
 

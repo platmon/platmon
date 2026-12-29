@@ -63,8 +63,9 @@ def test_the_service_its_recovery_the_event_log_the_tray_and_path():
     assert svc[10] == 'service "[INSTALLDIR]platmon.ini" --web "[INSTALLDIR]web"' and svc[11] == "C_platmon_server_exe"
     assert t["ServiceControl"] == [("platmon", "platmon", 1 | 2 | 32 | 128, None, 1, "C_platmon_server_exe")]
     # the restart actions: the guide's sc.exe line from System32, deferred and as LocalSystem, not on removal
-    assert t["CustomAction"] == [("ConfigureRecovery", 34 | 1024 | 2048, "System64Folder",
-                                  '"[System64Folder]sc.exe" failure platmon reset= 86400 actions= restart/5000/restart/5000/restart/60000')]
+    recovery, start_tray = t["CustomAction"]
+    assert recovery == ("ConfigureRecovery", 34 | 1024 | 2048, "System64Folder",
+                                  '"[System64Folder]sc.exe" failure platmon reset= 86400 actions= restart/5000/restart/5000/restart/60000')
     assert ("System64Folder", "TARGETDIR", ".") in t["Directory"]
     seq = {r[0]: r for r in t["InstallExecuteSequence"]}
     assert seq["ConfigureRecovery"][1] == 'NOT REMOVE~="ALL"'
@@ -72,11 +73,17 @@ def test_the_service_its_recovery_the_event_log_the_tray_and_path():
     assert t["MsiServiceConfig"][0][2:5] == (1, 4, "1")  # the failure-actions flag
     reg, tray = t["Registry"]
     assert reg[1] == 2 and reg[2].endswith(r"EventLog\Application\platmon") and reg[4].startswith("#%%SystemRoot%\\")
-    # the tray at every user's login: HKLM's Run value, with the tray's component (removed with it); no custom action
+    # the tray at every user's login: HKLM's Run value, with the tray's component (removed with it)
     assert tray == ("platmon_tray_run", 2, r"Software\Microsoft\Windows\CurrentVersion\Run", "platmon-tray",
                     '"[INSTALLDIR]platmon-tray.exe"', "C_platmon_tray_exe")
     assert any(r[0] == "C_platmon_tray_exe" and r[5] == "F_platmon_tray_exe" for r in t["Component"])
-    assert [r[0] for r in t["CustomAction"]] == ["ConfigureRecovery"]
+    # and right after an installation with a UI (not /qn): through Explorer, as the desktop's user, not waited for,
+    # after ExecuteAction and never in the execute sequence, whose actions a silent installation runs too
+    assert start_tray == ("StartTray", 34 | 128 | 64, "INSTALLDIR",
+                          '"[WindowsFolder]explorer.exe" "[INSTALLDIR]platmon-tray.exe"')
+    ui = {r[0]: r for r in t["InstallUISequence"]}
+    assert ui["StartTray"][1] == 'NOT REMOVE~="ALL"' and ui["StartTray"][2] > ui["ExecuteAction"][2]
+    assert "StartTray" not in seq
     assert t["Environment"] == [("platmon_path", "=-*PATH", "[~];[INSTALLDIR]", "C_platmon_server_exe")]
 
 

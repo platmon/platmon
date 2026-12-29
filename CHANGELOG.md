@@ -12,6 +12,11 @@ API schema versions are independent of release versions.
   (`ProtectHome=yes`), so its filesystem was missing from every view. The unit now has `ProtectHome=read-only`, with
   `/root` and `/run/user` still inaccessible; the service reads the filesystem's size there, never a file.
 
+- **Windows: the tray appears right after the installation.** A double-clicked installer starts it as it finishes, for the
+  user at the desktop and without administrator rights; before, it came with the next login only. `msiexec /qn` still
+  starts none, but an upgrade with it starts a tray that was running again (from this release's tray on).
+- **Windows: one tray per host.** Starting `platmon-tray` again replaces the one running instead of adding a second icon.
+
 ## 1.13.0 — 2026-12-24
 
 **One change can need action:** on Linux the service now listens on `127.0.0.1` by default, so a device that

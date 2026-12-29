@@ -136,9 +136,10 @@ against `SHA256SUMS`, then double-click it (it asks for administrator rights) or
 `msiexec /i platmon-<version>-windows-x86_64.msi /qn`. It puts the server, `platmon.ini` (listening on
 `127.0.0.1`), the web page, the `platmon` command and the tray in `C:\Program Files\platmon`, adds that folder
 to the system `PATH`, registers the event log source and installs and starts the service `platmon` with the
-recovery actions below. The tray, `platmon-tray.exe`, starts at every user's login from the next login on (an
-icon in the notification area; a click opens the web page; [Tray](interfaces.md#tray)); double-click it to
-start it now. A newer installer upgrades it and keeps an edited `platmon.ini`; an older one refuses to install
+recovery actions below. The tray, `platmon-tray.exe` (an icon in the notification area; a click opens the web
+page; [Tray](interfaces.md#tray)), starts when a double-clicked installer finishes and at every user's login; if
+it is not beside the clock, look behind the `^` (hidden icons). `/qn` does not start it: it comes with the next
+login, or double-click it. Up to 1.13.0 that was so for the double-clicked installer too. A newer installer upgrades it and keeps an edited `platmon.ini`; an older one refuses to install
 over a newer version. Remove it in Settings > Apps, or with `msiexec /x` and the same file; `platmon.ini` stays.
 A service installed by `install-service.cmd` (below) is removed with `uninstall-service.cmd` first: the
 installer cannot take over a service it did not create. The installer is not signed, so SmartScreen may show
