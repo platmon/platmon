@@ -397,6 +397,32 @@ def zip_scripts(binary, check, sc):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def window_texts(pid):
+    """The texts of a process's visible windows and their controls: what a message box says."""
+    import ctypes
+    from ctypes import wintypes
+    user, out = ctypes.WinDLL("user32"), []
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def text(hwnd, _):
+        buf = ctypes.create_unicode_buffer(500)
+        user.GetWindowTextW(wintypes.HWND(hwnd), buf, 500)
+        out.append(buf.value)
+        return True
+
+    def top(hwnd, _):
+        owner = wintypes.DWORD()
+        user.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
+        if owner.value == pid and user.IsWindowVisible(wintypes.HWND(hwnd)):
+            text(hwnd, 0)
+            user.EnumChildWindows(wintypes.HWND(hwnd), child, 0)
+        return True
+
+    child = proc(text)
+    user.EnumWindows(proc(top), 0)
+    return out
+
+
 def msi_installer(binary, check, sc):
     """The installer (package_msi.py) for this binary, as VERSION and as the next patch release: install, the
     service with its recovery actions, the event log source and the PATH entry; an upgrade keeping an edited
@@ -416,8 +442,15 @@ def msi_installer(binary, check, sc):
     key = r"SYSTEM\CurrentControlSet\Services\EventLog\Application\platmon"
 
     def msiexec(*args, ui=("/qn",)):
-        return subprocess.run(["msiexec.exe", *args, *ui, "/norestart", "/l*v", str(folder / f"msiexec-{time.monotonic_ns()}.log")],
-                              capture_output=True, timeout=10 * TIMEOUT).returncode
+        log = folder / f"msiexec-{time.monotonic_ns()}.log"
+        with subprocess.Popen(["msiexec.exe", *args, *ui, "/norestart", "/l*v", str(log)]) as p:
+            try:
+                return p.wait(10 * TIMEOUT if ui else 3 * TIMEOUT)
+            except subprocess.TimeoutExpired:  # with a UI: a message box waits for an answer nobody gives
+                print(f"msiexec {args} waits: {window_texts(p.pid)}\n" + "\n".join(
+                    log.read_text("utf-16", errors="replace").splitlines()[-40:]))
+                p.kill()
+                return None
 
     def event_source():
         try:
