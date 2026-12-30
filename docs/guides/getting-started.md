@@ -139,7 +139,8 @@ to the system `PATH`, registers the event log source and installs and starts the
 recovery actions below. The tray, `platmon-tray.exe` (an icon in the notification area; a click opens the web
 page; [Tray](interfaces.md#tray)), starts when a double-clicked installer finishes and at every user's login; if
 it is not beside the clock, look behind the `^` (hidden icons). `/qn` does not start it: it comes with the next
-login, or double-click it. Up to 1.13.0 that was so for the double-clicked installer too. A newer installer upgrades it and keeps an edited `platmon.ini`; an older one refuses to install
+login, or double-click it. Up to 1.13.0 that was so for the double-clicked installer too. A newer installer upgrades it and keeps an edited `platmon.ini` (while the tray runs, Windows asks to close it: OK, and
+the new tray starts at the end); an older one refuses to install
 over a newer version. Remove it in Settings > Apps, or with `msiexec /x` and the same file; `platmon.ini` stays.
 A service installed by `install-service.cmd` (below) is removed with `uninstall-service.cmd` first: the
 installer cannot take over a service it did not create. The installer is not signed, so SmartScreen may show

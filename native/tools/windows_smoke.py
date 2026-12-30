@@ -397,8 +397,9 @@ def zip_scripts(binary, check, sc):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def window_texts(pid):
-    """The texts of a process's visible windows and their controls: what a message box says."""
+def window_texts(pid, press=None):
+    """The texts of a process's visible windows and their controls: what a message box says; presses the button
+    with the text press."""
     import ctypes
     from ctypes import wintypes
     user, out = ctypes.WinDLL("user32"), []
@@ -408,6 +409,8 @@ def window_texts(pid):
         buf = ctypes.create_unicode_buffer(500)
         user.GetWindowTextW(wintypes.HWND(hwnd), buf, 500)
         out.append(buf.value)
+        if press and buf.value == press:
+            user.PostMessageW(wintypes.HWND(hwnd), 0x00F5, 0, 0)  # BM_CLICK
         return True
 
     def top(hwnd, _):
@@ -441,16 +444,23 @@ def msi_installer(binary, check, sc):
     codes = {r: dict(tables(members(ROOT, server, command, tray, r), r)["Property"])["ProductCode"] for r in packages}
     key = r"SYSTEM\CurrentControlSet\Services\EventLog\Application\platmon"
 
+    asked = []  # the questions about running applications
+
     def msiexec(*args, ui=("/qn",)):
         log = folder / f"msiexec-{time.monotonic_ns()}.log"
         with subprocess.Popen(["msiexec.exe", *args, *ui, "/norestart", "/l*v", str(log)]) as p:
-            try:
-                return p.wait(10 * TIMEOUT if ui else 3 * TIMEOUT)
-            except subprocess.TimeoutExpired:  # with a UI: a message box waits for an answer nobody gives
-                print(f"msiexec {args} waits: {window_texts(p.pid)}\n" + "\n".join(
-                    log.read_text("utf-16", errors="replace").splitlines()[-40:]))
-                p.kill()
-                return None
+            deadline = time.monotonic() + 10 * TIMEOUT
+            while time.monotonic() < deadline:
+                try:
+                    return p.wait(1)
+                except subprocess.TimeoutExpired:
+                    # with a UI: Windows Installer's own question about running applications, its default answer
+                    if not ui and any("should be closed" in t for t in window_texts(p.pid)):
+                        asked.append(window_texts(p.pid, press="OK"))
+            print(f"msiexec {args} waits: {window_texts(p.pid)}\n" + "\n".join(
+                log.read_text("utf-16", errors="replace").splitlines()[-40:]))
+            p.kill()
+            return None
 
     def event_source():
         try:
@@ -533,8 +543,9 @@ def msi_installer(binary, check, sc):
         time.sleep(3)
         code = msiexec("/i", str(packages[newer]), ui=())
         third = one_tray(second)
-        check("installer: an upgrade with a UI replaces the tray", code in (0, 3010) and len(third) == 1 and third != second,
-              f"exit {code} {second} {third}")
+        time.sleep(3)  # Restart Manager and StartTray both start it: still one
+        check("installer: an upgrade with a UI replaces the tray", code == 0 and len(third) == 1 and third != second
+              and len(trays()) == 1, f"exit {code} {second} {third} {trays()} {asked}")
     finally:
         for pid in trays():
             subprocess.run(["taskkill.exe", "/f", "/pid", str(pid)], capture_output=True)
