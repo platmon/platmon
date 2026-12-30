@@ -2,7 +2,8 @@
 //! stock icons only if it cannot be made, owned by a hidden window. Not a
 //! message-only window (HWND_MESSAGE): those never get broadcasts, and TaskbarCreated (Explorer restarted, or
 //! started after the tray at login) is one; the icon is added again then. A left click or Enter opens the web
-//! page. --autostart writes the user's Run value (the MSI's machine-wide one is separate).
+//! page. --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
+//! session: a new one takes the place of the one running (the installer starts the version it installed).
 use crate::{Level, Shown, TIP_UNITS};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -10,13 +11,15 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
 use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Recovery::{RegisterApplicationRestart, RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT};
 use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
                                     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4};
-use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
-                                                  GetSystemMetrics, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassExW,
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW, GetMessageW,
+                                                  GetSystemMetrics, IsWindow, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassExW,
                                                   RegisterWindowMessageW, HICON, ICONINFO, IDI_ERROR, IDI_INFORMATION, IDI_QUESTION,
-                                                  IDI_WARNING, MSG, SM_CXSMICON, SW_SHOWNORMAL, WM_APP, WM_DESTROY, WM_ENDSESSION,
+                                                  IDI_WARNING, MSG, SM_CXSMICON, SW_SHOWNORMAL, WM_APP, WM_CLOSE, WM_DESTROY, WM_ENDSESSION,
                                                   WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED};
 
 /// The icon's messages to the window (uCallbackMessage).
@@ -167,10 +170,32 @@ fn fail(text: &str) -> ! {
     std::process::exit(1)
 }
 
+/// Closes the tray that shows addr already in this session; false when it stays (it is elevated and this one is
+/// not, or it hangs). Its window's title is `title`; 1.13.0 and earlier had the class name there whatever the host,
+/// taken for the default host's, which is what the installer starts at login.
+unsafe fn replace(class: &[u16], title: &[u16], addr: &str) -> bool {
+    let mut titles = vec![title];
+    if addr == format!("localhost:{}", crate::PORT) {
+        titles.push(class);
+    }
+    for t in titles {
+        let old = FindWindowW(class.as_ptr(), t.as_ptr());
+        if old.is_null() { continue }
+        PostMessageW(old, WM_CLOSE, 0, 0); // destroys its window, which removes its icon and ends it
+        for _ in 0..40 {
+            if IsWindow(old) == 0 { break }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if IsWindow(old) != 0 { return false }
+    }
+    true
+}
+
 pub fn run(addr: &str) -> ! {
     let _ = URL.set(crate::url(addr));
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::waiting(addr));
     let class = wide("platmon-tray");
+    let title = wide(&format!("platmon-tray {}", addr));
     // SAFETY: the window class and window are created once with NUL-terminated names that live to the end of
     // this function, which never returns; the message loop is this thread's.
     unsafe {
@@ -181,12 +206,21 @@ pub fn run(addr: &str) -> ! {
             fail("cannot register the window class");
         }
         TASKBAR_CREATED.store(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), Ordering::Relaxed);
-        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), class.as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, std::ptr::null_mut(),
+        // two started at once (both Run values at login) take turns, so that the second finds the first's window
+        let turn = CreateMutexW(std::ptr::null(), 0, title.as_ptr());
+        WaitForSingleObject(turn, 5000);
+        if !replace(&class, &title, addr) {
+            std::process::exit(0); // its icon is there
+        }
+        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), title.as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, std::ptr::null_mut(),
                                    std::ptr::null_mut(), instance, std::ptr::null());
         if hwnd.is_null() {
             fail("cannot create the window");
         }
+        ReleaseMutex(turn);
         WINDOW.store(hwnd as usize, Ordering::Relaxed);
+        // Restart Manager starts it again, with its host, after an upgrade that closed it (msiexec /qn)
+        RegisterApplicationRestart(wide(addr).as_ptr(), RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT);
         let size = GetSystemMetrics(SM_CXSMICON).max(16) as usize; // the notification area's icon size
         let _ = ICONS.set(LEVELS.map(|l| make_icon(l, size) as usize)); // kept for the process's life
         notify(hwnd, NIM_ADD); // may fail before Explorer runs; TaskbarCreated adds it then
