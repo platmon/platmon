@@ -15,6 +15,9 @@ API schema versions are independent of release versions.
 - **Windows: the tray appears right after the installation.** A double-clicked installer starts it as it finishes, for the
   user at the desktop and without administrator rights; before, it came with the next login only. `msiexec /qn` still
   starts none, but an upgrade with it starts a tray that was running again (from this release's tray on).
+- **Windows: "Check for updates" in the tray's menu.** A right click on the icon now shows a menu: open the web page,
+  or ask GitHub whether a newer release exists and open its page. platmon asks only when it is chosen, never by itself,
+  sends no version or device data, and installs nothing.
 - **Windows: one tray per host.** Starting `platmon-tray` again replaces the one running instead of adding a second icon.
 
 ## 1.13.0 — 2026-12-24

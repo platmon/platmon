@@ -2,12 +2,12 @@
 //! stock icons only if it cannot be made, owned by a hidden window. Not a
 //! message-only window (HWND_MESSAGE): those never get broadcasts, and TaskbarCreated (Explorer restarted, or
 //! started after the tray at login) is one; the icon is added again then. A left click or Enter opens the web
-//! page. --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
+//! page; a right click shows the menu: the web page, and a check for a newer release (update.rs). --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
 //! session: a new one takes the place of the one running (the installer starts the version it installed).
 use crate::{Level, Shown, TIP_UNITS};
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
 use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -16,11 +16,15 @@ use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, 
 use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
                                     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4};
-use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW, GetMessageW,
-                                                  GetSystemMetrics, IsWindow, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassExW,
-                                                  RegisterWindowMessageW, HICON, ICONINFO, IDI_ERROR, IDI_INFORMATION, IDI_QUESTION,
-                                                  IDI_WARNING, MSG, SM_CXSMICON, SW_SHOWNORMAL, WM_APP, WM_CLOSE, WM_DESTROY, WM_ENDSESSION,
-                                                  WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED};
+use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+                                                  DestroyMenu, DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW,
+                                                  GetSystemMetrics, IsWindow, LoadIconW, MessageBoxW, PostMessageW, PostQuitMessage,
+                                                  RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem,
+                                                  TrackPopupMenu, HICON, ICONINFO, IDI_ERROR, IDI_INFORMATION, IDI_QUESTION,
+                                                  IDI_WARNING, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
+                                                  MB_YESNO, MF_GRAYED, MF_STRING, MSG, SM_CXSMICON, SW_SHOWNORMAL, TPM_NONOTIFY,
+                                                  TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY,
+                                                  WM_ENDSESSION, WM_NULL, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED};
 
 /// The icon's messages to the window (uCallbackMessage).
 const CALLBACK: u32 = WM_APP + 1;
@@ -28,10 +32,15 @@ const CALLBACK: u32 = WM_APP + 1;
 const CHANGED: u32 = WM_APP + 2;
 /// NIN_KEYSELECT: NIN_SELECT | NINF_KEY, Enter or Space on the focused icon.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
+/// The menu's items.
+const OPEN: usize = 1;
+const UPDATE: usize = 2;
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
 static URL: OnceLock<String> = OnceLock::new();
+/// A check for updates is running, or its answer is still on the screen: one at a time.
+static CHECKING: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 /// platmon's icon for each level, in LEVELS' order, made once (a null handle: it could not be made).
@@ -132,12 +141,54 @@ unsafe fn notify(hwnd: HWND, action: u32) -> bool {
     ok
 }
 
+/// The menu at the pointer, until an item is chosen or it is dismissed.
+unsafe fn menu(hwnd: HWND) {
+    let menu = CreatePopupMenu();
+    if menu.is_null() { return }
+    let checking = CHECKING.load(Ordering::Relaxed);
+    AppendMenuW(menu, MF_STRING, OPEN, wide("Open platmon").as_ptr());
+    AppendMenuW(menu, if checking { MF_STRING | MF_GRAYED } else { MF_STRING }, UPDATE, wide("Check for updates").as_ptr());
+    SetMenuDefaultItem(menu, OPEN as u32, 0); // what a click does
+    let mut at = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut at);
+    SetForegroundWindow(hwnd); // without it, and the WM_NULL after, the menu stays when the user clicks elsewhere
+    let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, std::ptr::null());
+    PostMessageW(hwnd, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    match chosen as usize {
+        OPEN => if let Some(url) = URL.get() { open(url) },
+        UPDATE => check_for_updates(),
+        _ => {}
+    }
+}
+
+/// Asks GitHub and says the answer, on a thread of its own: the icon goes on following the service.
+fn check_for_updates() {
+    if CHECKING.swap(true, Ordering::Relaxed) { return }
+    std::thread::spawn(|| {
+        let answer = crate::update::check(crate::version());
+        let style = if answer.newer { MB_YESNO | MB_ICONINFORMATION }
+                    else if answer.failed { MB_OK | MB_ICONWARNING }
+                    else { MB_OK | MB_ICONINFORMATION };
+        // SAFETY: NUL-terminated strings that outlive the call; no owner window.
+        let pressed = unsafe {
+            MessageBoxW(std::ptr::null_mut(), wide(&answer.text).as_ptr(), wide("platmon").as_ptr(), style | MB_SETFOREGROUND)
+        };
+        if answer.newer && pressed == IDYES {
+            open(crate::update::RELEASES);
+        }
+        CHECKING.store(false, Ordering::Relaxed);
+    });
+}
+
 unsafe extern "system" fn window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
         CALLBACK => {
             let event = (l as u32) & 0xffff;
             if event == NIN_SELECT || event == NIN_KEYSELECT {
                 if let Some(url) = URL.get() { open(url) }
+            } else if event == WM_CONTEXTMENU { // a right click, Shift+F10 or the menu key
+                menu(hwnd);
             }
             0
         }

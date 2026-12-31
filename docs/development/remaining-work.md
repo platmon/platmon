@@ -407,7 +407,8 @@ data (the web page, the `platmon` command, the tray) is a frontend, in one packa
 
 | Decision | Choice | Why |
 | --- | --- | --- |
-| Shows | A state icon (ok, warning, critical, not reachable), a tooltip, a click opens the web page | The web page's attention list in one icon; no menu (dbusmenu is most of the D-Bus work) |
+| Shows | A state icon (ok, warning, critical, not reachable), a tooltip, a click opens the web page | The web page's attention list in one icon; no menu on Linux (dbusmenu is most of the D-Bus work); on Windows, since 2027-01-01, one with **Check for updates** |
+| Updates | Asked for in the Windows menu only: one request to GitHub's API through WinHTTP when chosen, the release page offered | platmon sends nothing to the internet by itself (owner, 2027-01-01), so no periodic check and no notification; the MSI has no package manager to bring new versions, APT does |
 | State | Not reachable when the service does not answer or is `stale`/`starting`; critical or warning from `attention()`, warning also when `degraded` | The same levels as the web page and the command |
 | Tooltip | When ok `CPU 23% · RAM 41% · 52°C`; otherwise up to three attention entries, critical first | Fits Windows's 128 characters |
 | Language | Rust, a third binary of `native/` sharing the command's code | No Python on Windows; a few MiB resident instead of about 18–20 MiB (Python measured, Rust not yet) |

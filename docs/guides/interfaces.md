@@ -203,9 +203,14 @@ platmon-tray --no-autostart      # remove that login entry
   its name too (`platmon · orin — warning`). Then, when ok, a reading line such as
   `CPU 23% · RAM 41% · 52°C` (mean CPU, memory, hottest temperature); otherwise up to three attention
   entries, critical first. It fits Windows's 128-character limit.
-- **Click:** opens `http://host:port/` in the default browser (`xdg-open` on Linux). No menu.
+- **Click:** opens `http://host:port/` in the default browser (`xdg-open` on Linux).
+- **Menu (Windows, right click):** **Open platmon**, the same as a click, and **Check for updates**, which
+  asks GitHub for the latest release and says whether it is newer than this tray's version, offering its
+  page. It downloads and installs nothing. Linux has no menu: the package manager brings new versions.
 - **Requests:** `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s (about
   0.22 requests/s); read-only, it never controls the service. Several hosts belong in platmon-hub.
+  Nothing goes to the internet by itself: only **Check for updates**, when chosen, sends one request to
+  `api.github.com`, with no version or device data (GitHub sees the address it comes from).
 
 **Linux** (`platmon-frontend` package): the icon is a StatusNotifierItem on the D-Bus session bus.
 KDE Plasma, XFCE and Cinnamon show it as installed; Ubuntu's GNOME (and the Jetson's) shows it through
@@ -220,7 +225,7 @@ login (HKLM `Run`); uninstalling closes it and removes that. A silent installati
 from the next login on only; a silent upgrade closes a running tray and starts it again. One tray runs per host: starting
 it again replaces the one running. From the zip it starts only when
 run, or at your login after `platmon-tray --autostart` (HKCU `Run`; `--no-autostart` removes it, not the
-installer's entry). There is no menu to quit it: Task Manager ends it, and Settings > Apps > Startup
+installer's entry). The menu has no item to quit it: Task Manager ends it, and Settings > Apps > Startup
 turns the login start off.
 
 ## HTTP and plain-text access
