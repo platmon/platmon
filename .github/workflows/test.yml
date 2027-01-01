@@ -95,6 +95,9 @@ jobs:
       - run: rustup toolchain install 1.88 --profile minimal
       - name: Rust tests
         run: cargo test --release --locked --no-default-features
+      # The tray's check for updates over HTTPS (frontend/src/bin/platmon-tray/update.rs); GitHub's rate limit counts as an answer
+      - name: Check for updates against GitHub
+        run: cargo test --release --locked --no-default-features -p platmon-frontend --bin platmon-tray -- --ignored --exact update::tests::github_answers
       - name: Build
         run: cargo build --release --locked --no-default-features
       - name: Smoke test

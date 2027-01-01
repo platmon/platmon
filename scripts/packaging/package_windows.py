@@ -91,7 +91,9 @@ On Windows it shows every section on one screen, redrawn in place.
 
 The tray, platmon-tray.exe, shows the service's state as an icon in the
 notification area (ok, warning, critical, not reachable), the readings or what
-needs attention as its tooltip; a click opens the web page. Double-click it to
+needs attention as its tooltip; a click opens the web page. A right click
+shows a menu with Check for updates, which asks GitHub for the latest release
+only when chosen, and installs nothing. Double-click it to
 start it; platmon-tray --autostart starts it at your login (from this folder),
 --no-autostart stops that. Task Manager ends it. The installer starts it at
 every login for all users.
