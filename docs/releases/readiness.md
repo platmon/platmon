@@ -56,23 +56,25 @@
 
 Changes since 1.13.0 (CHANGELOG.md): btrfs capacity and a separate `/home` filesystem, with `ProtectHome=read-only`
 in the unit (#286); the tray started by the Windows installer, one per host (#288); the tray's menu with "Check for
-updates" (#289), the selected interface and Exit (#291); the live view in a Windows console (#292); a token per device, `platmon set token` (#294). The actions of
-the workflows are pinned to commits (#290): this release is the first one built with them.
+updates" (#289), the selected interface and Exit (#291); the live view in a Windows console (#292); a token per
+device, `platmon set token` (#294), and `platmon set hub ADDRESS --token`, which opens the device, makes its token and
+asks the Hub to register it (#295). The actions of the workflows are pinned to commits (#290): this release is the
+first one built with them.
 
 The HTTP API's schema versions are unchanged from 1.13.0, and so are its answers without a token; `platmon.ini` adds
-`[http] token_sha256` (empty by default), and the `platmon` command `set token`, `unset token` and `get token`. #294
-changes the HTTP server, so the soaks are 24 h on both the Orin and a Windows PC (native/README.md, "How long a release
+`[http] token_sha256` (empty by default), and the `platmon` command `set token`, `unset token`, `get token`
+and `set hub`'s `--token` and `--hub-port`. #294 changes the HTTP server, so the soaks are 24 h on both the Orin and a Windows PC (native/README.md, "How long a release
 soaks"). Their client is on the device, which needs no token: the soaks cover the server with the change, not the
 401 check, which CI and the device check below cover.
 
-The owner added #294 on 2027-01-02, after a first candidate (`f5ae051`, CI run 53230674154) had passed its checks, 9 of
+The owner added #294 and #295 on 2027-01-02, after a first candidate (`f5ae051`, CI run 53230674154) had passed its checks, 9 of
 9 on the Orin and on the laptop `blake-01`; its soaks were stopped after 3 of 12 hours, without a problem until then.
 
 Verified for this release so far:
 
 | check | result |
 | --- | --- |
-| CI on each merged PR (#286, #288 to #292, #294) | passed |
+| CI on each merged PR (#286, #288 to #292, #294, #295) | passed |
 | the laptop `blake-01`, the first candidate's MSI double-clicked over 1.13.0, 2027-01-02 | the tray started one second after the installation, one tray, as the desktop's user without administrator rights (`TokenElevation` 0), the 1.13.0 tray gone; the service 1.14.0, ready |
 
 Open before the release:
@@ -80,7 +82,8 @@ Open before the release:
 - The Orin: the arm64 deb's server as a user unit, `deploy_check.py checks` and `soak --hours 24`.
 - A Windows PC: the zip's server as the candidate service, `windows_check.py checks` and
   `soak --hours 24`.
-- On a device: `platmon set token`, a read from another machine without and with it, `unset token`.
+- On a device: `platmon set token`, a read from another machine without and with it, `unset token`;
+  `set hub ADDRESS --token` against a released platmon-hub 1.4.0, the request approved there.
 - A real Windows desktop, which CI's runner cannot show (it is elevated and has no desktop user): the tray without
   administrator rights also when the installer runs from an administrator shell; the menu and the message
   boxes of "Check for updates"; Exit's UAC prompt, accepted and declined; the live view in Windows Terminal.

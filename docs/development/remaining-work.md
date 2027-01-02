@@ -78,7 +78,7 @@ collected values on every screen; the owner chose 1.13.0 over 2.0.0 for the chan
 
 1.14.0 (owner, 2027-01-02) releases what `main` gained after 1.13.0: on Windows the live view in the terminal, the
 tray's menu and the tray's start after the installation, on Linux the capacity of btrfs filesystems and of a separate
-`/home`, and a token per device (#294, added by the owner the same day). Its gate is in [release readiness](../releases/readiness.md#1140-release-gate-2027-01-02).
+`/home`, and a token per device (#294, #295, added by the owner the same day). Its gate is in [release readiness](../releases/readiness.md#1140-release-gate-2027-01-02).
 
 ## Windows build (2026-10-26)
 
