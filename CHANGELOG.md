@@ -7,8 +7,9 @@ API schema versions are independent of release versions.
 ## 1.14.0 — 2027-01-02
 
 On Windows, a live view in the terminal like the one on Linux, a menu on the tray's icon and the tray right after
-the installation; on Linux, the capacity of btrfs filesystems and of a separate `/home`. The HTTP API, `platmon.ini`
-and the `platmon` command's options are unchanged from 1.13.0.
+the installation; on Linux, the capacity of btrfs filesystems and of a separate `/home`; on both, a token that other
+machines must send, for the devices where one is set. The HTTP API's schema versions are unchanged from 1.13.0, and
+without a token its answers are too; `platmon.ini` gains one key, `[http] token_sha256`, empty by default.
 
 - **A token per device, off by default.** `sudo platmon set token` makes one, shows it once and restarts the service;
   from then on platmon-hub or a browser on another machine must send it, or gets 401. The device itself needs none.

@@ -7,6 +7,8 @@
 >   1.1.1 from 1.0.0 to 1.8.2. Their
 >   opt-in raw capture needs platmon 1.3.0 or later; older releases have no replay, and Hub 1.1.0 and later
 >   capture their polled documents instead.
+> - A device with a token set (`platmon set token`, from platmon 1.14.0 on) needs a platmon-hub release after 1.3.0:
+>   1.3.0 and older cannot send one and get 401. Without a token nothing changes.
 > - CI checks every build of `main` against platmon-hub 1.3.0, pinned by its PyPI hash.
 
 Hub validates each endpoint's schema, not platmon's application version (platmon-hub's
@@ -17,7 +19,7 @@ ran on it.
 | platmon | platmon-hub 1.3.0 | platmon-hub 1.2.0 | platmon-hub 1.1.1 | platmon-hub 1.0.0, 1.1.0 |
 | --- | --- | --- | --- | --- |
 | next release (`main`) | **CI**: every build | not checked | not checked | not checked |
-| 1.14.0 | **CI**: every build up to its tag | not checked | not checked | not checked |
+| 1.14.0 | **CI**: every build up to its tag, without a token; with one, no | not checked | not checked | not checked |
 | 1.13.0 | **CI**: every build since 2026-12-24, up to its tag | **CI**: its builds until 2026-12-24, not its tag | not checked | not checked |
 | 1.12.0 | **declared** | **CI**: every build up to its tag | not checked | not checked |
 | 1.11.0 | **declared** | **CI**: every build up to its tag | not checked | not checked |

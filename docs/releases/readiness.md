@@ -3,8 +3,8 @@
 > **TL;DR**
 > - Release gates and evidence per version, newest first (1.14.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
-> - 1.14.0, the live view, the tray's menu and the tray's start after the installation on Windows, and two storage
->   fixes on Linux: in preparation. CI passed on every merged change; the device checks and soaks are open.
+> - 1.14.0, a token per device, the live view, the tray's menu and the tray's start after the installation on Windows,
+>   and two storage fixes on Linux: in preparation. CI passed on every merged change; the device checks and soaks are open.
 > - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
 >   GPUs, and more of the collected values on every screen: published
 >   2026-12-26 and in the APT repository. CI passed on every merged change; the checks passed on the Orin, a Windows
@@ -56,27 +56,33 @@
 
 Changes since 1.13.0 (CHANGELOG.md): btrfs capacity and a separate `/home` filesystem, with `ProtectHome=read-only`
 in the unit (#286); the tray started by the Windows installer, one per host (#288); the tray's menu with "Check for
-updates" (#289), the selected interface and Exit (#291); the live view in a Windows console (#292). The actions of
+updates" (#289), the selected interface and Exit (#291); the live view in a Windows console (#292); a token per device, `platmon set token` (#294). The actions of
 the workflows are pinned to commits (#290): this release is the first one built with them.
 
-The HTTP API's schema versions, `platmon.ini` and the `platmon` command's options are unchanged from 1.13.0. The
-server's only change is in the Linux storage collector; the Windows server's source is 1.13.0's but for the version.
-No thread, buffer, HTTP, allocation, background collection or Rust version change, so the soaks are the default ones
-(native/README.md, "How long a release soaks"): 12 h on the Orin and on one Windows PC, and there the accelerated one.
+The HTTP API's schema versions are unchanged from 1.13.0, and so are its answers without a token; `platmon.ini` adds
+`[http] token_sha256` (empty by default), and the `platmon` command `set token`, `unset token` and `get token`. #294
+changes the HTTP server, so the soaks are 24 h on both the Orin and a Windows PC (native/README.md, "How long a release
+soaks"). Their client is on the device, which needs no token: the soaks cover the server with the change, not the
+401 check, which CI and the device check below cover.
+
+The owner added #294 on 2027-01-02, after a first candidate (`f5ae051`, CI run 53230674154) had passed its checks, 9 of
+9 on the Orin and on the laptop `blake-01`; its soaks were stopped after 3 of 12 hours, without a problem until then.
 
 Verified for this release so far:
 
 | check | result |
 | --- | --- |
-| CI on each merged PR (#286, #288 to #292) | passed |
+| CI on each merged PR (#286, #288 to #292, #294) | passed |
+| the laptop `blake-01`, the first candidate's MSI double-clicked over 1.13.0, 2027-01-02 | the tray started one second after the installation, one tray, as the desktop's user without administrator rights (`TokenElevation` 0), the 1.13.0 tray gone; the service 1.14.0, ready |
 
 Open before the release:
 
-- The Orin: the arm64 deb's server as a user unit, `deploy_check.py checks` and `soak --hours 12`.
-- A Windows PC: the zip's server as the candidate service, `windows_check.py checks`, `soak --hours 12` and
-  `soak --accel --hours 20`.
+- The Orin: the arm64 deb's server as a user unit, `deploy_check.py checks` and `soak --hours 24`.
+- A Windows PC: the zip's server as the candidate service, `windows_check.py checks` and
+  `soak --hours 24`.
+- On a device: `platmon set token`, a read from another machine without and with it, `unset token`.
 - A real Windows desktop, which CI's runner cannot show (it is elevated and has no desktop user): the tray without
-  administrator rights after a double-clicked installer, also from an administrator shell; the menu and the message
+  administrator rights also when the installer runs from an administrator shell; the menu and the message
   boxes of "Check for updates"; Exit's UAC prompt, accepted and declined; the live view in Windows Terminal.
 
 Open:
