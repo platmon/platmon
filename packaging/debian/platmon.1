@@ -24,6 +24,13 @@ platmon \- view metrics from a platmon service
 .br
 .B platmon get hub
 .br
+.B platmon set token
+.RB [ \-\-print ]
+.br
+.B platmon unset token
+.br
+.B platmon get token
+.br
 .B platmon
 .RB [ --help " | " --version ]
 .SH DESCRIPTION
@@ -81,6 +88,19 @@ takes addresses back; without an address, or with the last one gone, only this
 device can read the service.
 .B platmon get hub
 lists the addresses. Setting and unsetting need root.
+.PP
+.B platmon set token
+makes a token that every other machine must send from then on, and shows it once:
+enter it in platmon-hub, or in a browser as the password. This device itself
+needs none. With
+.B \-\-print
+it only makes a token and its line for the service configuration, and changes
+nothing.
+.B platmon unset token
+no longer asks for it.
+.B platmon get token
+tells whether one is set.
+.PP
 A host named set, unset or get is written with its port, as set:9797.
 .SH KEYS
 In the live screen, keys 1 through 7 select views.
@@ -109,6 +129,7 @@ The client takes its target address from the command line.
 The Debian package provides platmon.service.
 After changing service configuration, restart it with
 .BR "sudo systemctl restart platmon" .
-The HTTP API is unauthenticated; use it on a trusted network.
+Without a token the HTTP API is unauthenticated, and it is never encrypted; use
+it on a trusted network.
 .SH SEE ALSO
 .BR systemctl (1)

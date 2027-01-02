@@ -26,7 +26,7 @@
   event log (source platmon, event 1). Needs an administrator (the CI runner is one).
 - the zip's scripts, in a temporary folder laid out as the zip (package_windows.py's members), on the zip's
   port 9797: start.cmd serves; install-service.cmd installs the service "platmon" in %ProgramFiles%\\platmon,
-  which serves, then upgrades it keeping an edited platmon.ini; platmon set hub and unset hub change that file and the
+  which serves, then upgrades it keeping an edited platmon.ini; platmon set hub and unset hub (and set and unset token) change that file and the
   firewall rule platmon-hub and restart the service; uninstall-service.cmd removes the service and
   its files but platmon.ini. Skipped where port 9797, a "platmon" service or that folder is already there.
 - the installer (package_msi.py), built for VERSION and for the next patch release: msiexec installs the service
@@ -38,6 +38,7 @@
   click open the command in a terminal and back, and ends it and stops the service. Skipped as the scripts are.
 The INI files serve and the service read (platmon-smoke.ini, platmon-service.ini, in the current directory)
 and the zip's folders are removed after each part, whatever its result."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -385,6 +386,15 @@ def zip_scripts(binary, check, sc):
         r = command("unset", "hub")
         check("platmon unset hub", r.returncode == 0 and "bind = 127.0.0.1\n" in (dest / "platmon.ini").read_text()
               and "192.0.2.1" not in rule() and bool(ready(port)), r.stdout + r.stderr + rule())
+        r = command("set", "token")
+        text = (dest / "platmon.ini").read_text()
+        made = re.search(r"^  ([0-9a-f]{32})$", r.stdout, re.M)
+        check("platmon set token", r.returncode == 0 and "is restarted and answers" in r.stdout and bool(made)
+              and f"token_sha256 = {hashlib.sha256(made.group(1).encode()).hexdigest()}\n" in text and made.group(1) not in text
+              and bool(ready(port)), r.stderr + text)  # not the output: it has the token
+        r = command("unset", "token")
+        check("platmon unset token", r.returncode == 0 and "\ntoken_sha256 =" not in (dest / "platmon.ini").read_text()
+              and bool(ready(port)), r.stdout + r.stderr)
         command("set", "hub", "192.0.2.10")  # its rule goes with the service
         r = script("uninstall-service.cmd")
         check("uninstall-service.cmd: the firewall rule", "192.0.2.10" not in rule(), rule())

@@ -3,7 +3,8 @@
 //! 8 from one address (excess ones are closed before a thread is started for them), 10 s to send the request line and
 //! headers in all (a client trickling bytes cannot hold a connection), 10 s without progress per response
 //! write. A request whose Host header names neither this device nor an address is refused (421): a web page
-//! elsewhere cannot read the device through a name it points here (DNS rebinding).
+//! elsewhere cannot read the device through a name it points here (DNS rebinding). With a token set, a request
+//! from another machine without it is refused (401).
 //! Contract: docs/reference/api.md.
 //!
 //! /api/stats, /api/status, /api/observations, /api/history, /api/samples, /api/observation-samples,
@@ -58,6 +59,8 @@ pub struct Server {
     pub hosts: Option<Vec<String>>,
     /// [http] hubs, the only other machines answered; empty: every one
     pub hubs: Vec<IpAddr>,
+    /// [http] token_sha256, the SHA-256 (lowercase hex) of the token every other machine must send; None: not asked
+    pub token: Option<String>,
     /// the open connections: in all, and per peer address
     active: Mutex<(usize, HashMap<IpAddr, usize>)>,
 }
@@ -123,6 +126,56 @@ fn host_allowed(value: &str, own: &str, extra: &[String]) -> bool {
     name == "localhost" || (!own.is_empty() && (name == own || name == format!("{}.local", own))) || extra.contains(&name)
 }
 
+/// Whether a connection from peer to local, this device's end of it, comes from this device itself.
+fn is_self(peer: IpAddr, local: IpAddr) -> bool {
+    peer.is_loopback() || peer == local
+}
+
+/// The token in an Authorization header's value: "Bearer TOKEN" (programs), or the password of "Basic ..." with
+/// any user name (a browser's own prompt). None for anything else, and for one longer than any token.
+fn sent_token(value: &str) -> Option<Vec<u8>> {
+    let (scheme, rest) = value.trim_matches([' ', '\t']).split_once(' ')?;
+    let rest = rest.trim_matches(' ');
+    if rest.len() > 512 {
+        return None;
+    }
+    if scheme.eq_ignore_ascii_case("bearer") {
+        return Some(rest.as_bytes().to_vec());
+    }
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let pair = base64(rest)?;
+    let colon = pair.iter().position(|b| *b == b':')?;
+    Some(pair[colon + 1..].trim_ascii().to_vec()) // blanks come along when it is pasted
+}
+
+/// The bytes of a base64 text (RFC 4648, padded or not), None when it is not one.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let digits = text.trim_end_matches('=');
+    if digits.len() % 4 == 1 || text.len() - digits.len() > 2 {
+        return None;
+    }
+    let (mut out, mut bits, mut held) = (Vec::with_capacity(digits.len() * 3 / 4), 0u32, 0);
+    for b in digits.bytes() {
+        let digit = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | u32::from(digit);
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            out.push((bits >> held) as u8);
+        }
+    }
+    Some(out)
+}
+
 /// A listening socket as Python's HTTPServer makes it: a backlog of 5 (and SO_REUSEADDR on Linux); on an
 /// IPv6 address IPv6 only (platform::listen).
 pub fn bind(addr: &str, port: u16) -> std::io::Result<TcpListener> {
@@ -185,6 +238,7 @@ fn phrase(code: u16) -> (&'static str, &'static str) {
     match code {
         200 => ("OK", "Request fulfilled, document follows"),
         400 => ("Bad Request", "Bad request syntax or unsupported method"),
+        401 => ("Unauthorized", "No permission -- see authorization schemes"),
         404 => ("Not Found", "Nothing matches the given URI"),
         409 => ("Conflict", "Request conflict"),
         421 => ("Misdirected Request", "Server is not able to produce a response"),
@@ -255,6 +309,11 @@ impl Exchange<'_> {
 
     /// BaseHTTPRequestHandler.send_error: the message is also the status line's reason.
     fn error(&mut self, code: u16, message: Option<&str>) -> std::io::Result<()> {
+        self.error_with(code, message, &[])
+    }
+
+    /// error with more headers after its own.
+    fn error_with(&mut self, code: u16, message: Option<&str>, more: &[(&'static str, &str)]) -> std::io::Result<()> {
         let (short, explain) = phrase(code);
         let message = message.unwrap_or(short);
         let body = format!("<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        \
@@ -262,8 +321,10 @@ impl Exchange<'_> {
                             <p>Error code: {code}</p>\n        <p>Message: {}.</p>\n        \
                             <p>Error code explanation: {code} - {}.</p>\n    </body>\n</html>\n",
                            html_escape(message), html_escape(explain));
-        self.head(code, message, &[("Connection", "close".into()), ("Content-Type", "text/html;charset=utf-8".into()),
-                                   ("Content-Length", body.len().to_string())])?;
+        let mut headers = vec![("Connection", "close".to_string()), ("Content-Type", "text/html;charset=utf-8".into()),
+                               ("Content-Length", body.len().to_string())];
+        headers.extend(more.iter().map(|(k, v)| (*k, v.to_string())));
+        self.head(code, message, &headers)?;
         if self.head_only {
             return Ok(());
         }
@@ -299,14 +360,14 @@ impl Server {
     pub fn new(sampler: Arc<Sampler>, observations: Arc<Observations>, web: Option<String>, version: String, levels: Value) -> Server {
         Server { sampler, observations, web, version, levels, request_timeout: Duration::from_secs(10),
                  write_timeout: Duration::from_secs(10), max_connections: 32, max_per_address: 8,
-                 first_wait: Duration::from_secs(5), clock: metadata::clock, hosts: None, hubs: vec![],
+                 first_wait: Duration::from_secs(5), clock: metadata::clock, hosts: None, hubs: vec![], token: None,
                  active: Mutex::new((0, HashMap::new())) }
     }
 
     /// Whether a connection from peer to local, this device's end of it, is answered: from this device itself, and
     /// from the hubs where any are set.
     fn may_read(&self, peer: IpAddr, local: IpAddr) -> bool {
-        self.hubs.is_empty() || peer.is_loopback() || peer == local || self.hubs.contains(&peer)
+        self.hubs.is_empty() || is_self(peer, local) || self.hubs.contains(&peer)
     }
 
     /// A slot for a connection from peer, or None when every slot, or the peer's share of them, is taken.
@@ -326,21 +387,28 @@ impl Server {
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
         for conn in listener.incoming() {
             let Ok(stream) = conn else { continue };
-            let Some(slot) = stream.peer_addr().ok().zip(stream.local_addr().ok())
-                .filter(|(p, l)| self.may_read(p.ip(), l.ip())).and_then(|(p, _)| self.admit(p.ip())) else {
+            let Some((slot, own)) = stream.peer_addr().ok().zip(stream.local_addr().ok())
+                .filter(|(p, l)| self.may_read(p.ip(), l.ip()))
+                .and_then(|(p, l)| Some((self.admit(p.ip())?, is_self(p.ip(), l.ip())))) else {
                 let _ = stream.shutdown(Shutdown::Write); // not a hub, full, or the peer already gone
                 continue;
             };
             // the slot moves into the thread and is given back when it ends, or here if it cannot start
             let _ = std::thread::Builder::new().name("http".into()).stack_size(256 * 1024).spawn(move || {
-                let _ = slot.server.handle(&stream); // a stalled or disconnected peer: the connection just closes
+                let _ = slot.server.handle(&stream, own); // a stalled or disconnected peer: the connection just closes
                 let _ = stream.shutdown(Shutdown::Write);
                 drop(slot);
             });
         }
     }
 
-    fn handle(&self, stream: &TcpStream) -> std::io::Result<()> {
+    /// Whether a request with this Authorization value is answered: always without a token set.
+    fn authorized(&self, value: Option<&str>) -> bool {
+        self.token.as_ref().is_none_or(|hash| value.and_then(sent_token).is_some_and(|t| crate::sha256::hex(&t) == *hash))
+    }
+
+    /// One connection's request and answer; own: it comes from this device itself, which needs no token.
+    fn handle(&self, stream: &TcpStream, own: bool) -> std::io::Result<()> {
         stream.set_write_timeout(Some(self.write_timeout))?;
         let mut r = BufReader::new(DeadlineReader { stream, deadline: Instant::now() + self.request_timeout });
         let mut x = Exchange { stream, head_only: false };
@@ -373,6 +441,7 @@ impl Server {
         }
         let mut lines = 0;
         let mut host: Option<String> = None; // the first Host header's value, Latin-1
+        let mut authorization: Option<String> = None; // and the first Authorization header's
         loop { // as http.client._read_headers: the blank line (or the end) that ends them counts too
             let h = read_line(&mut r, MAX_LINE)?;
             if h.len() > MAX_LINE {
@@ -385,8 +454,13 @@ impl Server {
             if h.is_empty() || h == b"\r\n" || h == b"\n" {
                 break;
             }
-            if host.is_none() && h.len() >= 5 && h[..5].eq_ignore_ascii_case(b"host:") {
-                host = Some(h[5..].iter().map(|&b| b as char).collect::<String>().trim_end_matches(['\r', '\n']).to_string());
+            let value = |name: &[u8]| (h.len() >= name.len() && h[..name.len()].eq_ignore_ascii_case(name))
+                .then(|| h[name.len()..].iter().map(|&b| b as char).collect::<String>().trim_end_matches(['\r', '\n']).to_string());
+            if host.is_none() {
+                host = value(b"host:");
+            }
+            if authorization.is_none() {
+                authorization = value(b"authorization:");
             }
         }
         if let (Some(extra), Some(host)) = (&self.hosts, &host) {
@@ -395,6 +469,9 @@ impl Server {
                 return x.error(421, Some(&format!("Host {} is not this device's address or name; to accept it, list it in [http] hosts",
                                                   py_repr(&shown))));
             }
+        }
+        if !own && !self.authorized(authorization.as_deref()) { // the page too: a browser asks for the token then
+            return x.error_with(401, None, &[("WWW-Authenticate", "Basic realm=\"platmon\"")]);
         }
         if command != "GET" {
             return x.error(501, Some(&format!("Unsupported method ({})", py_repr(command))));
@@ -657,6 +734,83 @@ mod tests {
         // a fully qualified device name is compared whole
         assert!(host_allowed("orin.lab.example", "orin.lab.example.", &[]) && !host_allowed("orin", "orin.lab.example", &[]));
         assert!(host_allowed("evil.example", "orin", &["*".to_string()]));
+    }
+
+    #[test]
+    fn base64_as_rfc_4648_has_it() {
+        for (text, bytes) in [("", ""), ("Zg==", "f"), ("Zg", "f"), ("Zm8=", "fo"), ("Zm9v", "foo"), ("Zm9vYmFy", "foobar")] {
+            assert_eq!(base64(text).unwrap(), bytes.as_bytes(), "{}", text);
+        }
+        assert_eq!(base64("+/+/").unwrap(), [0xfb, 0xff, 0xbf]);
+        for text in ["Z", "Zm9vY", "Zg===", "Z=g=", "Zm9 v", "Zm9-", "\u{e9}\u{e9}"] {
+            assert!(base64(text).is_none(), "{:?}", text);
+        }
+    }
+
+    /// request's answer from a server that takes the client for another machine (own false) or for the device.
+    fn ask_as(srv: &Arc<Server>, own: bool, request: &str) -> String {
+        let listener = bind("127.0.0.1", 0).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let s = srv.clone();
+        let t = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let _ = s.handle(&stream, own);
+        });
+        let out = get(addr, request);
+        t.join().unwrap();
+        out
+    }
+
+    #[test]
+    fn other_machines_need_the_token() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let sampler = Arc::new(Sampler::new(0.05, None, "test".into(), "boottime"));
+        let obs = Arc::new(Observations { groups: vec![], instance_id: "test".into(), clock_source: "boottime" });
+        let web = web_dir("token", &[("index.html", b"page")]);
+        let mut srv = Server::new(sampler, obs, Some(web), "0".into(), Value::obj());
+        srv.hosts = Some(vec![]);
+        let open = |srv: &Arc<Server>, own, path: &str, headers: &str| {
+            ask_as(srv, own, &format!("GET {} HTTP/1.1\r\n{}\r\n", path, headers))
+        };
+        // no token set: nothing is asked, and a header is ignored
+        let plain = Arc::new(srv);
+        assert!(open(&plain, false, "/api/status", "").starts_with("HTTP/1.0 200 OK\r\n"));
+        assert!(open(&plain, false, "/api/status", "Authorization: Bearer x\r\n").starts_with("HTTP/1.0 200 OK\r\n"));
+        let mut srv = Arc::try_unwrap(plain).unwrap_or_else(|_| panic!("still shared"));
+        srv.token = Some(crate::sha256::hex(token.as_bytes()));
+        let srv = Arc::new(srv);
+        // the device itself, without it or with a wrong one
+        assert!(open(&srv, true, "/api/status", "").starts_with("HTTP/1.0 200 OK\r\n"));
+        assert!(open(&srv, true, "/api/status", "Authorization: Bearer x\r\n").starts_with("HTTP/1.0 200 OK\r\n"));
+        // another machine: as Bearer, or as the password of Basic whatever the user name is
+        // printf '%s' ":$token" | base64, "me:$token", and "me:$token " (pasted with a blank)
+        for value in [&format!("Bearer {}", token), &format!("bearer  {}  ", token),
+                      "Basic OjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVm", "BASIC bWU6MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+                      "Basic bWU6MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYg"] {
+            for path in ["/api/status", "/"] {
+                let r = open(&srv, false, path, &format!("Host: 127.0.0.1\r\nauthorization: {}\r\n", value));
+                assert!(r.starts_with("HTTP/1.0 200 OK\r\n"), "{} {}: {}", path, value, r);
+            }
+        }
+        // none, a wrong one, its hash, another scheme, not base64, no colon, far too long; the first header counts
+        let hash = crate::sha256::hex(token.as_bytes());
+        for headers in [String::new(), "Authorization:\r\n".into(), "Authorization: Bearer\r\n".into(), "Authorization: Bearer \r\n".into(),
+                        format!("Authorization: {}\r\n", token), format!("Authorization: Bearer {}0\r\n", token),
+                        format!("Authorization: Bearer {}\r\n", hash), format!("Authorization: Digest {}\r\n", token),
+                        "Authorization: Basic ?\r\n".into(), "Authorization: Basic Zm9v\r\n".into(),
+                        format!("Authorization: Bearer {}\r\n", "a".repeat(5000)),
+                        format!("Authorization: Bearer x\r\nAuthorization: Bearer {}\r\n", token)] {
+            for path in ["/", "/index.html", "/api/status", "/api/stats", "/api/observations", "/api/history", "/api/samples",
+                         "/api/observation-samples", "/text", "/none"] {
+                let r = open(&srv, false, path, &headers);
+                assert!(r.starts_with("HTTP/1.0 401 Unauthorized\r\n") && r.contains("\r\nWWW-Authenticate: Basic realm=\"platmon\"\r\n")
+                        && !r.contains("instance_id") && !r.contains(&hash), "{} {}: {}", path, headers, r);
+            }
+        }
+        // the Host check comes first: a page under a foreign name does not get to ask for the token
+        let r = open(&srv, false, "/", "Host: evil.example\r\n");
+        assert!(r.starts_with("HTTP/1.0 421 ") && !r.contains("WWW-Authenticate"), "{}", r);
+        assert!(ask_as(&srv, false, "POST / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.0 401 "));
     }
 
     #[test]

@@ -25,7 +25,7 @@ curl -s 127.0.0.1:9798/metrics | head
 ```
 
 A device read from another machine must be [opened to it](deployment.md#reading-a-device-from-another-machine)
-first.
+first. The exporter cannot send [a token](deployment.md#a-token) yet: run it on a device that asks for one.
 
 `--platmon` is the service to read (default `http://127.0.0.1:9797`); `--listen` is the IPv4 address and
 port to answer on (default `127.0.0.1:9798`). Like platmon's API, `/metrics` has no authentication. One

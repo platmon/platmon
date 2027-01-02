@@ -10,6 +10,12 @@ On Windows, a live view in the terminal like the one on Linux, a menu on the tra
 the installation; on Linux, the capacity of btrfs filesystems and of a separate `/home`. The HTTP API, `platmon.ini`
 and the `platmon` command's options are unchanged from 1.13.0.
 
+- **A token per device, off by default.** `sudo platmon set token` makes one, shows it once and restarts the service;
+  from then on platmon-hub or a browser on another machine must send it, or gets 401. The device itself needs none.
+  `platmon unset token` takes it back, `platmon get token` tells whether one is set. `platmon.ini` gains
+  `[http] token_sha256`, the token's SHA-256. It needs a platmon-hub release after 1.3.0, does not encrypt the traffic, and the
+  `platmon` command, the tray and the Prometheus exporter cannot send it yet
+  ([how](docs/guides/deployment.md#a-token)). Run `unset token` before going back to an older release.
 - **Storage: btrfs filesystems have their capacity.** Mounted as a subvolume (Fedora's default layout), a btrfs
   filesystem was listed with "capacity unknown" and the storage group was `partial` (`mount_changed`).
 - **Storage: a separate `/home` filesystem is listed.** The packaged unit hid `/home` from the service
