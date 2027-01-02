@@ -415,7 +415,7 @@ mod console {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
-    use windows_sys::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON};
+    use windows_sys::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, SetConsoleCtrlHandler, COORD, HPCON};
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::*;
 
@@ -441,6 +441,8 @@ mod console {
             let mut console: HPCON = 0;
             // SAFETY: handles of ours; the attribute list lives in a buffer of the size asked for, until the process is created.
             let process = unsafe {
+                // a runner that started this in a new process group left Ctrl+C ignored, which a child inherits
+                SetConsoleCtrlHandler(None, 0);
                 assert_eq!(CreatePseudoConsole(COORD { X: cols, Y: rows }, input, drawn, 0, &mut console), 0);
                 CloseHandle(input);
                 CloseHandle(drawn);
@@ -493,7 +495,8 @@ mod console {
             let mut code = u32::MAX;
             // SAFETY: the process handle is open until Drop.
             unsafe {
-                assert_eq!(WaitForSingleObject(self.process, 20_000), WAIT_OBJECT_0, "still running");
+                assert_eq!(WaitForSingleObject(self.process, 20_000), WAIT_OBJECT_0, "still running: {:?}",
+                           String::from_utf8_lossy(&self.screen.lock().unwrap()));
                 GetExitCodeProcess(self.process, &mut code);
             }
             code
