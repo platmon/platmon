@@ -4,8 +4,8 @@
 > - Report a vulnerability privately with GitHub's **Report a vulnerability** button
 >   ([new advisory](https://github.com/platmon/platmon/security/advisories/new)), not in a public issue.
 > - Fixes are made for the latest release only.
-> - The HTTP API is read-only and has no authentication by design: anyone who can reach the port can read
->   the device's readings. That is documented behavior; what goes beyond it is a vulnerability.
+> - The HTTP API is read-only and, until a token is set, has no authentication by design: anyone who can reach the
+>   port can read the device's readings. That is documented behavior; what goes beyond it is a vulnerability.
 
 ## Supported versions
 
@@ -36,10 +36,11 @@ Do not test against devices you do not own or operate.
 ## What the service exposes
 
 The service answers HTTP `GET` only. No request changes the host, starts a collection or runs a command;
-settings come from `platmon.ini` alone. `platmon set hub` and `unset hub`, run by an administrator on the device, edit
+settings come from `platmon.ini` alone. `platmon set` and `unset` (`hub`, `token`), run by an administrator on the device, edit
 that file, the host's firewall and restart the service.
 
-There is **no authentication and no TLS**. By default the service listens on `127.0.0.1:9797`,
+There is **no TLS**, and no authentication until `platmon set token` has made a token, which every other machine must
+then send; the device itself never needs it, and `platmon.ini` holds only its SHA-256. By default the service listens on `127.0.0.1:9797`,
 for programs and users of the device itself (up to 1.12.0 the Linux default was `0.0.0.0:9797`, every IPv4
 interface; a configuration that says so keeps it). Whoever can reach that port can read:
 
@@ -69,14 +70,15 @@ a line to 64 KiB and a request to 100 headers.
   `/sys` (the server aborts on a panic, which also ends collection).
 - Reading a file outside the web page's allowlist, or any path that makes the service write, execute or
   change host state.
-- Serving information beyond the list above.
+- Serving information beyond the list above, or any of it to another machine without the token where one is set.
 - Script injection in the web page or the terminal client through a name the device reports (host name,
   interface, sensor, file system, process).
 - A weakness in how packages are built, signed or published (the APT key, `SHA256SUMS`, build
   provenance).
 - An escape from the systemd unit's sandbox.
 
-Not a vulnerability: that an unauthenticated reader on a reachable network can read the readings above.
+Not a vulnerability: that without a token a reader on a reachable network can read the readings above, or that someone
+who can watch the network's traffic sees the readings and the token in it.
 Restrict who can reach the port instead ([below](#hardening)).
 
 ## Known limitations
@@ -91,6 +93,7 @@ Restrict who can reach the port instead ([below](#hardening)).
 - Keep the default `[http] bind = 127.0.0.1` where nothing else reads the device. Where something does, open
   it to that machine only: `platmon set hub <its address>`, a VPN address or an SSH tunnel. See
   [Reading a device from another machine](docs/guides/deployment.md#reading-a-device-from-another-machine).
+- On a network you share, ask for a token too: `platmon set token` ([how](docs/guides/deployment.md#a-token)).
 - Serve the API without the page: `[http] web = no`.
 - With any other `bind` and no `hubs`, limit the port with the host's firewall, or put a reverse proxy
   that adds TLS and authentication in front of a loopback listener.

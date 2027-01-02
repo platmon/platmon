@@ -83,6 +83,9 @@ const USAGE: &str = "usage: platmon-server COMMAND
   set hub ADDRESS...      let the machines at these IP addresses read this device: platmon.ini, the firewall, a restart
   unset hub [ADDRESS...]  no longer let them; without ADDRESS, close the device to every other machine
   get hub                 the addresses set
+  set token               make a token that other machines must send from then on, and show it once
+  unset token             no longer ask for it
+  get token               whether one is set
   collect                 one collection, 1 s after a first one, as JSON
   service [CONFIG] [serve's options]
                           Windows: serve under the service control manager
@@ -253,6 +256,10 @@ fn serve(args: &[String]) {
     let mut server = http::Server::new(sampler, observations, web, version, levels);
     server.hosts = Some(cfg.hosts.clone());
     server.hubs = cfg.hubs.clone();
+    server.token = cfg.token.clone();
+    if server.token.is_some() {
+        println!("platmon token: asked of every other machine");
+    }
     std::sync::Arc::new(server).serve(listener);
 }
 

@@ -19,7 +19,7 @@ const DEFAULTS: &[(&str, &[(&str, &str, Kind)])] = &[
     ("processes", &[("enabled", "no", Kind::Bool), ("interval", "5.0", Kind::Float), ("top", "10", Kind::Int),
                     ("power_estimate", "no", Kind::Bool)]),
     ("http", &[("enabled", "yes", Kind::Bool), ("bind", "127.0.0.1", Kind::Str), ("port", "9797", Kind::Int), ("web", "yes", Kind::Bool),
-               ("hubs", "", Kind::Str), ("hosts", "", Kind::Str)]),
+               ("hubs", "", Kind::Str), ("token_sha256", "", Kind::Str), ("hosts", "", Kind::Str)]),
     ("thresholds", &[("cpu", "80, 90", Kind::Str), ("gpu", "80, 90", Kind::Str), ("memory", "80, 90", Kind::Str),
                      ("filesystem", "80, 90", Kind::Str), ("temperature", "", Kind::Str), ("battery", "20, 10", Kind::Str),
                      ("wifi", "-70, -80", Kind::Str)]),
@@ -209,6 +209,8 @@ pub struct Config {
     pub hosts: Vec<String>,
     /// [http] hubs: the only other machines that may connect, every one when empty (parse_hubs)
     pub hubs: Vec<std::net::IpAddr>,
+    /// [http] token_sha256: the SHA-256 of the token other machines must send, lowercase; None when none is set
+    pub token: Option<String>,
 }
 
 impl Config {
@@ -409,6 +411,16 @@ pub fn check_hub_count(hubs: &[std::net::IpAddr]) -> Result<(), String> {
     if hubs.len() > 16 { Err("at most 16 addresses".into()) } else { Ok(()) }
 }
 
+/// [http] token_sha256, as `platmon set token` writes it. The value is not quoted in the error: it may be the
+/// token itself, put there by mistake.
+fn parse_token(text: &str) -> Result<Option<String>, String> {
+    match text {
+        "" => Ok(None),
+        t if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) => Ok(Some(t.to_ascii_lowercase())),
+        _ => Err("not a SHA-256 in hexadecimal (64 digits); platmon set token writes it".into()),
+    }
+}
+
 /// [http] bind: an IPv4 or IPv6 address, as http::bind parses it; refuse here what it would refuse (a host name,
 /// an address in brackets or with a zone, an empty value) instead of letting the service fail.
 fn check_bind(text: &str) -> Result<(), String> {
@@ -444,8 +456,9 @@ pub fn load(path: Option<&str>, frontends: Option<&[&str]>) -> Result<Config, St
     let targets = parse_targets(ini.get("probe", "targets").unwrap_or_default()).map_err(|e| format!("[probe] targets: {}", e))?;
     let hosts = parse_hosts(ini.get("http", "hosts").unwrap_or_default()).map_err(|e| format!("[http] hosts: {}", e))?;
     let hubs = parse_hubs(ini.get("http", "hubs").unwrap_or_default()).map_err(|e| format!("[http] hubs: {}", e))?;
+    let token = parse_token(ini.get("http", "token_sha256").unwrap_or_default()).map_err(|e| format!("[http] token_sha256: {}", e))?;
     check_bind(ini.get("http", "bind").unwrap_or_default())?;
-    let cfg = Config { ini, targets, hosts, hubs };
+    let cfg = Config { ini, targets, hosts, hubs, token };
     if !cfg.targets.is_empty() && cfg.targets.len() as f64 * cfg.float("probe", "timeout") >= cfg.float("probe", "interval") {
         return Err("[probe] interval must be longer than timeout × number of targets (they are probed one after another)".into());
     }
@@ -500,6 +513,15 @@ mod tests {
         }
         let n = |n: usize| (1..=n).map(|i| format!("192.0.2.{}", i)).collect::<Vec<_>>().join(",");
         assert!(parse_hubs(&n(16)).is_ok() && parse_hubs(&n(17)).is_err());
+    }
+
+    #[test]
+    fn parse_token_a_sha256_only() {
+        assert_eq!(parse_token("").unwrap(), None);
+        assert_eq!(parse_token(&"Ab".repeat(32)).unwrap(), Some("ab".repeat(32)));
+        for text in ["secret", &"a".repeat(63), &"a".repeat(65), &"g".repeat(64)] {
+            assert!(!parse_token(text).unwrap_err().contains(text), "{}", text);
+        }
     }
 
     #[test]

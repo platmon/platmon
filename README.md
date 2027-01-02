@@ -25,12 +25,11 @@ dashboard, a tray icon and an HTTP API.
 - **One collection, any number of readers.** Requests never trigger a device read, so opening five
   dashboards costs the device no more collections than opening none.
 
-> [!WARNING]
-> The service has **no authentication**. By default it answers this device only (`127.0.0.1:9797`; up to
-> 1.12.0 every IPv4 interface on Linux). Once opened, anyone who can reach the port can read the host name,
-> kernel, interfaces and the other readings: before platmon-hub or a browser elsewhere reads it,
-> [open it to that machine only](docs/guides/deployment.md#reading-a-device-from-another-machine). See the
-> [security policy](SECURITY.md).
+> [!NOTE]
+> By default only the device itself can read its service. To read it from another computer,
+> [open it to that computer only](docs/guides/deployment.md#reading-a-device-from-another-machine) and, on a network
+> you share, [ask for a token](docs/guides/deployment.md#a-token) too. Traffic is not encrypted
+> ([security policy](SECURITY.md)).
 
 ## Install
 

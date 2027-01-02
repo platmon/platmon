@@ -10,9 +10,11 @@ CAP_SYS_ADMIN without seccomp/AppArmor confinement for systemd's sandboxing, nev
 no host service, dpkg database or source checkout is mounted in it.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import time
@@ -87,7 +89,7 @@ def answers(address):
 
 
 def hubs():
-    """platmon set, get and unset hub on the running service, as root."""
+    """platmon set, get and unset hub and token on the running service, as root."""
     own = socket.gethostbyname(socket.gethostname())
     before, _ = ready()
     assert not own.startswith("127.") and answers("127.0.0.1")
@@ -102,6 +104,16 @@ def hubs():
     invoke("/usr/bin/platmon", "unset", "hub")
     ready()
     assert "bind = 127.0.0.1" in INI.read_text() and not answers(own)
+    # a token: shown once, its SHA-256 in the INI; the device itself still needs none, and unset takes the line out
+    invoke("systemctl", "reset-failed", "platmon.service")  # the count of starts: systemd refuses a sixth in 10 s
+    out = invoke("/usr/bin/platmon", "set", "token")
+    made = re.search(r"^  ([0-9a-f]{32})$", out, re.M)
+    assert made and "is restarted and answers" in out, out
+    assert f"token_sha256 = {hashlib.sha256(made.group(1).encode()).hexdigest()}\n" in INI.read_text()
+    assert made.group(1) not in INI.read_text() and answers("127.0.0.1")
+    assert invoke("/usr/bin/platmon", "get", "token").startswith("a token is set")
+    invoke("/usr/bin/platmon", "unset", "token")
+    assert "\ntoken_sha256 =" not in INI.read_text() and INI.stat().st_mode & 0o777 == 0o644
     INI.write_text(CUSTOM)
     invoke("systemctl", "reset-failed", "platmon.service", success=None)
     invoke("systemctl", "restart", "platmon.service")

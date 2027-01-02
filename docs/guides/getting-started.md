@@ -7,7 +7,7 @@
 > - Then run `platmon`, open `http://localhost:9797` on the device, or `curl` `/api/status`; another
 >   machine, platmon-hub included, reads it once you
 >   [open it](deployment.md#reading-a-device-from-another-machine).
-> - Settings live in `/etc/platmon/platmon.ini`; the API has no authentication.
+> - Settings live in `/etc/platmon/platmon.ini`; the API asks for a token only once one is set.
 > - Windows 11 (x86_64): the installer `platmon-<version>-windows-x86_64.msi`, or the zip to try it
 >   ([Windows](#windows)).
 
@@ -212,7 +212,7 @@ New-Item -Force HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\pla
     -Value '%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll'
 ```
 
-The API has no authentication. To let platmon-hub on another machine read this PC, run `platmon set hub <its
+By default only this PC can read the service. To let platmon-hub on another machine read this PC, run `platmon set hub <its
 address>` in a terminal opened with *Run as administrator*: it lets only that address in, with a rule in Windows
 Defender Firewall ([how](deployment.md#reading-a-device-from-another-machine)). `unset hub` removes the rule; the
 installer's removal does not, so run it before.
@@ -321,7 +321,7 @@ for precise behavior.
 
 ## Security and support
 
-The HTTP API has **no authentication**. The default `[http]` bind is
+The HTTP API has **no authentication** until [a token](deployment.md#a-token) is set. The default `[http]` bind is
 `127.0.0.1:9797`, this host only; `bind = 0.0.0.0` serves every IPv4 interface, so open it
 only [to the machines that read it](deployment.md#reading-a-device-from-another-machine). `bind = ::` serves IPv6 instead
 ([deployment](deployment.md#network-troubleshooting)).

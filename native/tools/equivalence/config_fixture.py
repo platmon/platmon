@@ -66,6 +66,8 @@ CASES = [  # name, file text (None: no file), platform
     ("hubs", "[http]\nbind = 0.0.0.0\nhubs = 192.0.2.10, 2001:DB8::1\n", None),
     ("a hub that is a name", "[http]\nhubs = robot1\n", None),
     ("a hub that is every machine", "[http]\nhubs = 0.0.0.0\n", None),
+    ("a token's SHA-256", "[http]\ntoken_sha256 = " + "ab" * 32 + "\n", None),
+    ("a token in place of its SHA-256", "[http]\ntoken_sha256 = 0123456789abcdef0123456789abcdef\n", None),
     ("hosts", "[http]\nhosts = Robot1.Lab.Example., monitor.example\n", None),
     ("hosts with a port", "[http]\nhosts = robot1:9797\n", None),
     ("hosts star and a name", "[http]\nhosts = *, robot1\n", None),
