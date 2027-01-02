@@ -205,12 +205,26 @@ platmon-tray --no-autostart      # remove that login entry
   its name too (`platmon · orin — warning`). Then, when ok, a reading line such as
   `CPU 23% · RAM 41% · 52°C` (mean CPU, memory, hottest temperature); otherwise up to three attention
   entries, critical first. It fits Windows's 128-character limit.
-- **Click:** opens `http://host:port/` in the default browser (`xdg-open` on Linux).
-- **Menu (Windows, right click):** **Open platmon**, the same as a click, and **Check for updates**, which
-  asks GitHub for the latest release and says whether it is newer than this tray's version, offering its
-  page. It downloads and installs nothing. Linux has no menu: the package manager brings new versions.
+- **Click:** opens `http://host:port/` in the default browser (`xdg-open` on Linux); on Windows, the interface
+  selected in the menu.
+- **Menu (Windows, right click):**
+  - **Open platmon**, the same as a click;
+  - **Select interface**: **Browser** (the default) or **Terminal**, the selected one checked. It is what a click
+    opens from then on, kept for your user (`HKCU\Software\platmon`). The terminal is the `platmon` command for
+    the same service in a window of its own (Ctrl+C or closing the window ends it; if it cannot read the
+    service, the window stays open with the reason);
+  - **Check for updates**, which asks GitHub for the latest release and says whether it is newer than this
+    tray's version, offering its page. It downloads and installs nothing;
+  - **Exit**, which ends the tray and stops this device's installed platmon service.
+    Windows asks for administrator rights; after a No only the tray ends. While the service is stopped, the
+    web page, the command and platmon-hub cannot read this device. It starts again with Windows, and the tray
+    at the next login; `sc.exe start platmon` in an administrator shell starts it sooner. For another device,
+    or when no installed service runs, it ends the tray only.
+
+  Linux has no menu.
 - **Requests:** `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s (about
-  0.22 requests/s); read-only, it never controls the service. Several hosts belong in platmon-hub.
+  0.22 requests/s); read-only. Only the Windows menu's **Exit**
+  controls the service, and only this device's. Several hosts belong in platmon-hub.
   Nothing goes to the internet by itself: only **Check for updates**, when chosen, sends one request to
   `api.github.com`, with no version or device data (GitHub sees the address it comes from).
 
@@ -227,8 +241,7 @@ login (HKLM `Run`); uninstalling closes it and removes that. A silent installati
 from the next login on only; a silent upgrade closes a running tray and starts it again. One tray runs per host: starting
 it again replaces the one running. From the zip it starts only when
 run, or at your login after `platmon-tray --autostart` (HKCU `Run`; `--no-autostart` removes it, not the
-installer's entry). The menu has no item to quit it: Task Manager ends it, and Settings > Apps > Startup
-turns the login start off.
+installer's entry). **Exit** in its menu ends it and stops the service; Settings > Apps > Startup turns the login start off.
 
 ## HTTP and plain-text access
 
