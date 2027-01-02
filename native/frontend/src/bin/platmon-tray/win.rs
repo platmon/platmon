@@ -1,9 +1,10 @@
 //! The tray icon on Windows: Shell_NotifyIconW with platmon's icon (icon.rs) at the small-icon size, the system's
 //! stock icons only if it cannot be made, owned by a hidden window. Not a
 //! message-only window (HWND_MESSAGE): those never get broadcasts, and TaskbarCreated (Explorer restarted, or
-//! started after the tray at login) is one; the icon is added again then. A left click or Enter opens the web
-//! page; a right click shows the menu: the web page, the platmon command in a terminal, a check for a newer release
-//! (update.rs), and Exit, which stops this device's installed service too. --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
+//! started after the tray at login) is one; the icon is added again then. A left click or Enter opens platmon in the
+//! interface the user selected, the web page (the default) or the command in a terminal. A right click shows the
+//! menu: open, select the interface (kept in the user's registry), check for a newer release (update.rs), and Exit,
+//! which stops this device's installed service too. --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
 //! session: a new one takes the place of the one running (the installer starts the version it installed).
 use crate::{Level, Shown, TIP_UNITS};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -13,7 +14,7 @@ use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, CreateDIBSection, DeleteOb
 use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Recovery::{RegisterApplicationRestart, RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT};
-use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
 use windows_sys::Win32::System::Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
                                             SERVICE_QUERY_STATUS, SERVICE_STATUS, SERVICE_STOPPED, SERVICE_STOP_PENDING};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
@@ -26,7 +27,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreateIconIndirec
                                                   RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, SW_HIDE,
                                                   TrackPopupMenu, HICON, ICONINFO, IDI_ERROR, IDI_INFORMATION, IDI_QUESTION,
                                                   IDI_WARNING, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
-                                                  MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SW_SHOWNORMAL, TPM_NONOTIFY,
+                                                  MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SW_SHOWNORMAL, TPM_NONOTIFY,
                                                   TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY,
                                                   WM_ENDSESSION, WM_NULL, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_OVERLAPPED};
 
@@ -38,9 +39,13 @@ const CHANGED: u32 = WM_APP + 2;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 /// The menu's items.
 const OPEN: usize = 1;
-const TERMINAL: usize = 2;
-const UPDATE: usize = 3;
-const EXIT: usize = 4;
+const BROWSER: usize = 2;
+const TERMINAL: usize = 3;
+const UPDATE: usize = 4;
+const EXIT: usize = 5;
+/// The selected interface: "terminal"; anything else, or nothing, is the browser.
+const SETTINGS: &str = r"Software\platmon";
+const INTERFACE: &str = "TrayInterface";
 /// The installed service's name (package_msi.py, install-service.cmd).
 const SERVICE: &str = "platmon";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -94,6 +99,32 @@ fn open_terminal(addr: &str) {
     let Ok(tray) = std::env::current_exe() else { return };
     let cmd = std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
     shell_execute("open", &cmd, &terminal_parameters(&tray.with_file_name("platmon.exe"), addr), SW_SHOWNORMAL);
+}
+
+/// Whether the user selected the terminal: read at each use, so that several trays agree.
+fn terminal_selected() -> bool {
+    let (key, name, mut buf) = (wide(SETTINGS), wide(INTERFACE), [0u16; 16]);
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: NUL-terminated strings; the buffer's size is given in bytes, and RRF_RT_REG_SZ terminates what it writes.
+    let code = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut size)
+    };
+    code == 0 && buf.starts_with(&wide("terminal"))
+}
+
+fn select_interface(terminal: bool) {
+    let (key, name, data) = (wide(SETTINGS), wide(INTERFACE), wide(if terminal { "terminal" } else { "browser" }));
+    // SAFETY: NUL-terminated strings and the data's length in bytes, terminator included; the key is made if missing.
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32) };
+}
+
+/// A click: the selected interface.
+fn open_selected() {
+    if terminal_selected() {
+        if let Some(addr) = ADDR.get() { open_terminal(addr) }
+    } else if let Some(url) = URL.get() {
+        open(url)
+    }
 }
 
 /// Whether the service the installer or install-service.cmd made is there and not stopped; any user may ask.
@@ -198,13 +229,19 @@ unsafe fn menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
     if menu.is_null() { return }
     let checking = CHECKING.load(Ordering::Relaxed);
-    AppendMenuW(menu, MF_STRING, OPEN, wide("Open in browser").as_ptr());
-    AppendMenuW(menu, MF_STRING, TERMINAL, wide("Open in terminal").as_ptr());
+    AppendMenuW(menu, MF_STRING, OPEN, wide("Open platmon").as_ptr());
+    let interfaces = CreatePopupMenu(); // destroyed with the menu it is in
+    if !interfaces.is_null() {
+        let terminal = terminal_selected();
+        for (id, label, selected) in [(BROWSER, "Browser", !terminal), (TERMINAL, "Terminal", terminal)] {
+            AppendMenuW(interfaces, if selected { MF_STRING | MF_CHECKED } else { MF_STRING }, id, wide(label).as_ptr());
+        }
+        AppendMenuW(menu, MF_POPUP, interfaces as usize, wide("Select interface").as_ptr());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(menu, if checking { MF_STRING | MF_GRAYED } else { MF_STRING }, UPDATE, wide("Check for updates").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-    let stops = ADDR.get().is_some_and(|a| crate::local(a)) && service_running(SERVICE); // another device's goes on
-    AppendMenuW(menu, MF_STRING, EXIT, wide(if stops { "Exit and stop the service" } else { "Exit" }).as_ptr());
+    AppendMenuW(menu, MF_STRING, EXIT, wide("Exit").as_ptr());
     SetMenuDefaultItem(menu, OPEN as u32, 0); // what a click does
     let mut at = POINT { x: 0, y: 0 };
     GetCursorPos(&mut at);
@@ -213,11 +250,13 @@ unsafe fn menu(hwnd: HWND) {
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
     match chosen as usize {
-        OPEN => if let Some(url) = URL.get() { open(url) },
-        TERMINAL => if let Some(addr) = ADDR.get() { open_terminal(addr) },
+        OPEN => open_selected(),
+        BROWSER | TERMINAL => select_interface(chosen as usize == TERMINAL),
         UPDATE => check_for_updates(),
         EXIT => {
-            if stops { stop_service() } // returns once the user has answered Windows's question; after a No only the tray ends
+            if ADDR.get().is_some_and(|a| crate::local(a)) && service_running(SERVICE) { // another device's goes on
+                stop_service(); // returns once the user has answered Windows's question; after a No only the tray ends
+            }
             DestroyWindow(hwnd); // WM_DESTROY removes the icon and ends the program
         }
         _ => {}
@@ -248,7 +287,7 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
         CALLBACK => {
             let event = (l as u32) & 0xffff;
             if event == NIN_SELECT || event == NIN_KEYSELECT {
-                if let Some(url) = URL.get() { open(url) }
+                open_selected();
             } else if event == WM_CONTEXTMENU { // a right click, Shift+F10 or the menu key
                 menu(hwnd);
             }

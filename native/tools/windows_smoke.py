@@ -34,8 +34,8 @@
   the folder on the system PATH and the tray's HKLM Run value, and it serves; the next release upgrades it keeping
   an edited platmon.ini; the older package is refused (1603); removal leaves platmon.ini only. The tray:
   a silent installation starts none, a silent upgrade starts the running one again, a removal closes it, an
-  installation with a UI starts it, and a second start replaces the first; its menu opens the command in a
-  terminal, and ends it and stops the service. Skipped as the scripts are.
+  installation with a UI starts it, and a second start replaces the first; its menu makes a
+  click open the command in a terminal and back, and ends it and stops the service. Skipped as the scripts are.
 The INI files serve and the service read (platmon-smoke.ini, platmon-service.ini, in the current directory)
 and the zip's folders are removed after each part, whatever its result."""
 import json
@@ -427,9 +427,8 @@ def window_texts(pid, press=None):
     return out
 
 
-def tray_menu(choose):
-    """Opens the default host's tray menu as a right click on its icon does and chooses an item with the keyboard;
-    the menu's items ("" a separator), or what went wrong."""
+def tray_window():
+    """user32 and the window of the default host's tray (None: there is none)."""
     import ctypes
     from ctypes import wintypes
     user = ctypes.WinDLL("user32")
@@ -441,12 +440,28 @@ def tray_menu(choose):
     user.IsWindowVisible.argtypes = [wintypes.HWND]
     user.GetMenuItemCount.argtypes = [wintypes.HMENU]
     user.GetMenuStringW.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.LPWSTR, ctypes.c_int, wintypes.UINT]
-    WM_KEYDOWN, WM_CONTEXTMENU, CALLBACK, MN_GETHMENU, MF_BYPOSITION = 0x100, 0x7B, 0x8001, 0x1E1, 0x400
-    VK_RETURN, VK_DOWN = 0x0D, 0x28
-    tray = user.FindWindowW("platmon-tray", "platmon-tray localhost:9797")
+    user.GetMenuState.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.UINT]
+    user.GetSubMenu.restype = wintypes.HMENU
+    user.GetSubMenu.argtypes = [wintypes.HMENU, ctypes.c_int]
+    return user, user.FindWindowW("platmon-tray", "platmon-tray localhost:9797")
+
+
+def tray_event(event):
+    """What the notification area tells the tray: NIN_SELECT (a click) or WM_CONTEXTMENU (a right click)."""
+    user, tray = tray_window()
+    user.PostMessageW(tray, 0x8001, 0, event)  # its CALLBACK
+
+
+def tray_menu(*choose):
+    """Opens the tray's menu as a right click on its icon does and chooses an item, or a submenu's, with the keyboard;
+    the menu's items ("" a separator, a submenu's after its own, the checked one with a *), or what went wrong."""
+    import ctypes
+    user, tray = tray_window()
     if not tray:
         return "no tray window"
-    user.PostMessageW(tray, CALLBACK, 0, WM_CONTEXTMENU)
+    WM_KEYDOWN, WM_CONTEXTMENU, MN_GETHMENU, MF_BYPOSITION, MF_CHECKED = 0x100, 0x7B, 0x1E1, 0x400, 8
+    VK_RETURN, VK_RIGHT, VK_DOWN = 0x0D, 0x27, 0x28
+    tray_event(WM_CONTEXTMENU)
     deadline = time.monotonic() + TIMEOUT
     menu = None
     while not menu:
@@ -455,15 +470,31 @@ def tray_menu(choose):
         time.sleep(0.2)
         popup = user.FindWindowW("#32768", None)  # a menu's window class
         menu = popup and user.IsWindowVisible(popup) and user.SendMessageW(popup, MN_GETHMENU, 0, 0)
-    items = []
-    for i in range(user.GetMenuItemCount(menu)):
-        text = ctypes.create_unicode_buffer(100)
-        user.GetMenuStringW(menu, i, text, 100, MF_BYPOSITION)
-        items.append(text.value)
-    if choose in items:
-        for _ in [i for i in items[:items.index(choose) + 1] if i]:  # the arrow keys pass over separators
+
+    def read(menu):
+        out = []
+        for i in range(user.GetMenuItemCount(menu)):
+            text = ctypes.create_unicode_buffer(100)
+            user.GetMenuStringW(menu, i, text, 100, MF_BYPOSITION)
+            out.append((text.value, i))
+        return out
+
+    items, level, first = [], menu, True
+    for text, i in read(menu):
+        items.append(text)
+        sub = user.GetSubMenu(menu, i)
+        for t, k in read(sub) if sub else []:
+            items.append(t + ("*" if user.GetMenuState(sub, k, MF_BYPOSITION) & MF_CHECKED else ""))
+    for name in choose:
+        found = read(level)
+        at = [t for t, _ in found].index(name)
+        if not first:
+            user.PostMessageW(tray, WM_KEYDOWN, VK_RIGHT, 0)  # opens the submenu with its first item selected
+        # the arrow keys pass over separators
+        for _ in range(len([t for t, _ in found[:at + 1] if t]) - (0 if first else 1)):
             user.PostMessageW(tray, WM_KEYDOWN, VK_DOWN, 0)
-        user.PostMessageW(tray, WM_KEYDOWN, VK_RETURN, 0)
+        level, first = user.GetSubMenu(level, at), False
+    user.PostMessageW(tray, WM_KEYDOWN, VK_RETURN, 0)
     return items
 
 
@@ -586,24 +617,30 @@ def msi_installer(binary, check, sc):
         check("a second tray replaces the first", len(second) == 1 and first != second, f"{first} {second}")
         time.sleep(3)
         before = processes("platmon.exe")
-        items = tray_menu("Open in terminal")
+        menus = [tray_menu("Select interface", "Terminal")]
+        time.sleep(1)
+        tray_event(0x400)  # NIN_SELECT: a click
         deadline = time.monotonic() + TIMEOUT
         while not (opened := processes("platmon.exe") - before) and time.monotonic() < deadline:
             time.sleep(0.5)
         time.sleep(3)  # it stays: it reads the service
-        check("tray menu: Open in terminal runs the command", len(opened) == 1 and opened <= processes("platmon.exe"),
-              f"{items} {opened}")
+        check("tray: a click with Terminal selected runs the command", len(opened) == 1 and opened <= processes("platmon.exe"),
+              f"{menus} {opened}")
         for pid in opened:
             parent = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}')"
                                      ".ParentProcessId"], capture_output=True, text=True).stdout.strip()  # its terminal's cmd.exe
             subprocess.run(["taskkill.exe", "/f", "/t", "/pid", parent or str(pid)], capture_output=True)
-        items = tray_menu("Exit and stop the service")
+        menus.append(tray_menu("Select interface", "Browser"))
+        time.sleep(1)
+        menus.append(tray_menu("Exit"))
         deadline = time.monotonic() + TIMEOUT
         while (trays() or "STOPPED" not in sc("query", "platmon").stdout) and time.monotonic() < deadline:
             time.sleep(0.5)
         state = sc("query", "platmon").stdout
-        check("tray menu: Exit ends the tray and stops the service", items == ["Open in browser", "Open in terminal", "",
-              "Check for updates", "", "Exit and stop the service"] and not trays() and "STOPPED" in state, f"{items} {trays()} {state}")
+        check("tray menu: Exit ends the tray and stops the service", not trays() and "STOPPED" in state, f"{trays()} {state}")
+        rest = ["", "Check for updates", "", "Exit"]
+        browser, terminal = (["Open platmon", "Select interface", *i, *rest] for i in (["Browser*", "Terminal"], ["Browser", "Terminal*"]))
+        check("tray menu: the selected interface is checked, Browser by default", menus == [browser, terminal, browser], str(menus))
         sc("start", "platmon")
         ready(port)
         subprocess.Popen([str(dest / "platmon-tray.exe")])
