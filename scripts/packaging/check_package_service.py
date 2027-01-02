@@ -105,6 +105,7 @@ def hubs():
     ready()
     assert "bind = 127.0.0.1" in INI.read_text() and not answers(own)
     # a token: shown once, its SHA-256 in the INI; the device itself still needs none, and unset takes the line out
+    invoke("systemctl", "reset-failed", "platmon.service")  # the count of starts: systemd refuses a sixth in 10 s
     out = invoke("/usr/bin/platmon", "set", "token")
     made = re.search(r"^  ([0-9a-f]{32})$", out, re.M)
     assert made and "is restarted and answers" in out, out
