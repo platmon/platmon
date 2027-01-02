@@ -15,11 +15,13 @@ libc = "=0.2.172"
 
 [target.'cfg(windows)'.dependencies]
 # the command: the console's code page and Ctrl+C handler; the tray: its window, the notification-area icon,
-# ShellExecuteW, the Run value, WinHTTP for its menu's check for updates, one tray per host and its restart after an upgrade (Win32_Foundation, Win32_Graphics_Gdi for
+# ShellExecuteW, the Run value, WinHTTP for its menu's check for updates, stopping the service at Exit (Services, SystemInformation),
+# one tray per host and its restart after an upgrade (Win32_Foundation, Win32_Graphics_Gdi for
 # WNDCLASSEXW and the icon's bitmaps, LibraryLoader, Recovery, Registry, Threading with Security for the mutex, Shell, WindowsAndMessaging); see ../Cargo.toml for the crate
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp",
                                                  "Win32_Security", "Win32_System_Console", "Win32_System_LibraryLoader",
-                                                 "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+                                                 "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_Services",
+                                                 "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # tests/cli.rs: a port held on both loopbacks (WinSock); the same crate and version as above, for the tests only
