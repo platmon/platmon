@@ -1,8 +1,10 @@
 # Release readiness
 
 > **TL;DR**
-> - Release gates and evidence per version, newest first (1.13.0 at the top).
+> - Release gates and evidence per version, newest first (1.14.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
+> - 1.14.0, a token per device, the live view, the tray's menu and the tray's start after the installation on Windows,
+>   and two storage fixes on Linux: in preparation. CI passed on every merged change; the device checks and soaks are open.
 > - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
 >   GPUs, and more of the collected values on every screen: published
 >   2026-12-26 and in the APT repository. CI passed on every merged change; the checks passed on the Orin, a Windows
@@ -49,6 +51,52 @@
 >   After publishing, the Orin went from 1.6.0 to 1.7.0 with `apt install platmon` (2026-11-03).
 >   Not verified for 1.7.0: the root unit's soak and its sandbox, `hub_check.py`, armhf on a real device
 >   under systemd, `apt upgrade` to it on a real device.
+
+## 1.14.0 release gate (2027-01-02)
+
+Changes since 1.13.0 (CHANGELOG.md): btrfs capacity and a separate `/home` filesystem, with `ProtectHome=read-only`
+in the unit (#286); the tray started by the Windows installer, one per host (#288); the tray's menu with "Check for
+updates" (#289), the selected interface and Exit (#291); the live view in a Windows console (#292); a token per
+device, `platmon set token` (#294), and `platmon set hub ADDRESS --token`, which opens the device, makes its token and
+asks the Hub to register it (#295). The actions of the workflows are pinned to commits (#290): this release is the
+first one built with them.
+
+The HTTP API's schema versions are unchanged from 1.13.0, and so are its answers without a token; `platmon.ini` adds
+`[http] token_sha256` (empty by default), and the `platmon` command `set token`, `unset token`, `get token`
+and `set hub`'s `--token` and `--hub-port`. #294 changes the HTTP server, so the soaks are 24 h on both the Orin and a Windows PC (native/README.md, "How long a release
+soaks"). Their client is on the device, which needs no token: the soaks cover the server with the change, not the
+401 check, which CI and the device check below cover.
+
+The owner added #294 and #295 on 2027-01-02, after a first candidate (`f5ae051`, CI run 53230674154) had passed its checks, 9 of
+9 on the Orin and on the laptop `blake-01`; its soaks were stopped after 3 of 12 hours, without a problem until then.
+
+CI's platmon-hub is 1.4.0 (released 2027-01-02) after the candidate `10b0370` was built: only the checks' pin and the
+documentation change after it, not the server.
+
+Verified for this release so far:
+
+| check | result |
+| --- | --- |
+| CI on each merged PR (#286, #288 to #292, #294, #295) | passed |
+| the laptop `blake-01`, the first candidate's MSI double-clicked over 1.13.0, 2027-01-02 | the tray started one second after the installation, one tray, as the desktop's user without administrator rights (`TokenElevation` 0), the 1.13.0 tray gone; the service 1.14.0, ready |
+
+Open before the release:
+
+- The Orin: the arm64 deb's server as a user unit, `deploy_check.py checks` and `soak --hours 24`.
+- A Windows PC: the zip's server as the candidate service, `windows_check.py checks` and
+  `soak --hours 24`.
+- On a device: `platmon set token`, a read from another machine without and with it, `unset token`;
+  `set hub ADDRESS --token` against a released platmon-hub 1.4.0, the request approved there.
+- A real Windows desktop, which CI's runner cannot show (it is elevated and has no desktop user): the tray without
+  administrator rights also when the installer runs from an administrator shell; the menu and the message
+  boxes of "Check for updates"; Exit's UAC prompt, accepted and declined; the live view in Windows Terminal.
+
+Open:
+
+- btrfs and a separate `/home` under the packaged unit on a real host.
+- Carried over from 1.13.0: the upgrade of a device whose `platmon.ini` was never edited, an NVIDIA GPU's driver
+  under native Linux, an AMD GPU's memory, several GPUs, RAPL and a battery's draw on real Linux hosts, the NPU under
+  load on Windows, the release packages on the Orin, armhf on a real device.
 
 ## 1.13.0 release gate (2026-12-24)
 

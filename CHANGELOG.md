@@ -4,7 +4,12 @@ Versions use MAJOR.MINOR.PATCH. The application version is defined once in
 `VERSION`; Debian packaging revisions use a separate `-N` suffix.
 API schema versions are independent of release versions.
 
-## Unreleased
+## 1.14.0 — 2027-01-02
+
+On Windows, a live view in the terminal like the one on Linux, a menu on the tray's icon and the tray right after
+the installation; on Linux, the capacity of btrfs filesystems and of a separate `/home`; on both, a token that other
+machines must send, for the devices where one is set. The HTTP API's schema versions are unchanged from 1.13.0, and
+without a token its answers are too; `platmon.ini` gains one key, `[http] token_sha256`, empty by default.
 
 - **A token per device, off by default.** `sudo platmon set hub <the Hub's address> --token` opens the device to the
   Hub, makes a token and asks platmon-hub there to register the device, to be approved on its page (`--hub-port` when
@@ -19,7 +24,6 @@ API schema versions are independent of release versions.
 - **Storage: a separate `/home` filesystem is listed.** The packaged unit hid `/home` from the service
   (`ProtectHome=yes`), so its filesystem was missing from every view. The unit now has `ProtectHome=read-only`, with
   `/root` and `/run/user` still inaccessible; the service reads the filesystem's size there, never a file.
-
 - **Windows: `platmon` shows the live view.** In Windows Terminal or a console window it is the same screen as on Linux:
   views switched with `1`-`7`, `Tab` or the arrow keys, scrolled, `q` to quit, and the terminal as it was afterwards.
   Before, it printed every section again each second, and in a window shorter than that the top of each one piled up in
