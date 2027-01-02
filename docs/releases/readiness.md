@@ -70,6 +70,9 @@ soaks"). Their client is on the device, which needs no token: the soaks cover th
 The owner added #294 and #295 on 2027-01-02, after a first candidate (`f5ae051`, CI run 53230674154) had passed its checks, 9 of
 9 on the Orin and on the laptop `blake-01`; its soaks were stopped after 3 of 12 hours, without a problem until then.
 
+CI's platmon-hub is 1.4.0 (released 2027-01-02) after the candidate `10b0370` was built: only the checks' pin and the
+documentation change after it, not the server.
+
 Verified for this release so far:
 
 | check | result |
