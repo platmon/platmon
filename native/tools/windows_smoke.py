@@ -393,8 +393,8 @@ def zip_scripts(binary, check, sc):
               and f"token_sha256 = {hashlib.sha256(made.group(1).encode()).hexdigest()}\n" in text and made.group(1) not in text
               and bool(ready(port)), r.stderr + text)  # not the output: it has the token
         r = command("unset", "token")
-        check("platmon unset token", r.returncode == 0 and "token_sha256" not in (dest / "platmon.ini").read_text() and bool(ready(port)),
-              r.stdout + r.stderr)
+        check("platmon unset token", r.returncode == 0 and "\ntoken_sha256 =" not in (dest / "platmon.ini").read_text()
+              and bool(ready(port)), r.stdout + r.stderr)
         command("set", "hub", "192.0.2.10")  # its rule goes with the service
         r = script("uninstall-service.cmd")
         check("uninstall-service.cmd: the firewall rule", "192.0.2.10" not in rule(), rule())

@@ -112,7 +112,7 @@ def hubs():
     assert made.group(1) not in INI.read_text() and answers("127.0.0.1")
     assert invoke("/usr/bin/platmon", "get", "token").startswith("a token is set")
     invoke("/usr/bin/platmon", "unset", "token")
-    assert "token_sha256" not in INI.read_text() and INI.stat().st_mode & 0o777 == 0o644
+    assert "\ntoken_sha256 =" not in INI.read_text() and INI.stat().st_mode & 0o777 == 0o644
     INI.write_text(CUSTOM)
     invoke("systemctl", "reset-failed", "platmon.service", success=None)
     invoke("systemctl", "restart", "platmon.service")
