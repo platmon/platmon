@@ -4,7 +4,7 @@
 //!
 //!   platmon [host[:port]] [interval_sec] [--once | --view VIEW] [--version]   (default localhost:9797, 1 s)
 //!   platmon measure [host[:port]] [--idle SECONDS] -- command [args ...]      (measure.rs)
-//!   platmon set hub ADDRESS... | unset hub [ADDRESS...] | get hub             (this device's server runs them)
+//!   platmon set hub ADDRESS... [--token] | unset hub [ADDRESS...] | get hub             (this device's server runs them)
 //!   platmon set token | unset token | get token                               (and these)
 //!
 //! On an interactive terminal the live view is screen/ (term.rs draws it, console.rs on Windows); --once and
@@ -67,7 +67,8 @@ platmon measure [host] -- COMMAND prints the energy a command's run used
 
 sudo platmon set hub ADDRESS lets the machine at that IP address read this
 device, platmon unset hub takes that back and platmon get hub lists them;
-sudo platmon set token makes a token other machines must send besides
+with --token it also makes a token they must send and prints one line to
+paste into platmon-hub; sudo platmon set token makes the token alone
 (platmon set -h).
 ";
 

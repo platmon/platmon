@@ -18,6 +18,7 @@ platmon \- view metrics from a platmon service
 .br
 .B platmon set hub
 .IR address ...
+.RB [ \-\-token ]
 .br
 .B platmon unset hub
 .RI [ address ...]
@@ -82,7 +83,12 @@ It writes
 and
 .B bind
 to the service configuration, adds a rule where ufw or firewalld is active, and
-restarts the service.
+restarts the service. With
+.B \-\-token
+it also makes a token, as
+.B platmon set token
+does, and prints one line with this device's address, token and name to paste
+into platmon-hub.
 .B platmon unset hub
 takes addresses back; without an address, or with the last one gone, only this
 device can read the service.

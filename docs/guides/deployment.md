@@ -268,19 +268,28 @@ hubs = 192.168.0.10, 192.168.0.11
 make the device ask for a token too:
 
 ```sh
+sudo platmon set hub 192.168.0.10 --token   # opens the device to the Hub and makes a token, in one step
+```
+
+It prints one line with the device's address, token and name, such as
+`http://platmon:<token>@192.168.0.151:9797/#orin`. Paste it into platmon-hub 1.4.0 or later (**Devices**, **Add device**; or
+`platmon-hub nodes --file nodes.json add --line`) and save. Treat the line as a password. The token alone:
+
+```sh
 sudo platmon set token      # makes a token, shows it once and restarts the service
 platmon get token           # whether one is set
 sudo platmon unset token    # no longer ask for it
 ```
 
-Enter it in platmon-hub for this device (a Hub release after 1.3.0; upgrade the Hub first), or in a browser as the
-password, with any user name. Requests from the device itself need none, so the `platmon` command, the tray and a browser
+A browser asks for the token as the password, with any user name. Hub 1.3.0 and older cannot send one: upgrade the Hub
+first. Requests from the device itself need none, so the `platmon` command, the tray and a browser
 on the device work as before. The `platmon` command, the tray and the Prometheus exporter cannot send a token yet: they
 cannot read such a device from another machine.
 
 - The token is added to `hubs`, not a replacement: `set token` changes neither `bind`, `hubs` nor the firewall. For
   machines whose address changes, set `bind = 0.0.0.0` with empty `hubs` by hand and rely on the token alone.
-- `set token` again makes a new one; the old one stops working at once, and Hub misses the device until it has the new one.
+- `set token`, or `set hub` with `--token`, again makes a new one; the old one stops working at once, and Hub misses
+  the device until it has the new one. To add a second Hub, run `set hub` without `--token` and give it the same token.
 - `platmon.ini` holds the token's SHA-256 only, so a lost token cannot be read back: make a new one. Tokens are always
   made by the command, since a short one could be found from its hash.
 - It does not encrypt: whoever can read the network's traffic sees the token and the readings. Use a VPN against that.

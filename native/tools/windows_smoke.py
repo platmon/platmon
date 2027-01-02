@@ -395,7 +395,11 @@ def zip_scripts(binary, check, sc):
         r = command("unset", "token")
         check("platmon unset token", r.returncode == 0 and "\ntoken_sha256 =" not in (dest / "platmon.ini").read_text()
               and bool(ready(port)), r.stdout + r.stderr)
-        command("set", "hub", "192.0.2.10")  # its rule goes with the service
+        r = command("set", "hub", "192.0.2.10", "--token")  # both at once; its rule goes with the service
+        text = (dest / "platmon.ini").read_text()
+        made = re.search(r"^  http://platmon:([0-9a-f]{32})@[0-9.]+:9797/", r.stdout, re.M)
+        check("platmon set hub --token", r.returncode == 0 and "is restarted and answers" in r.stdout and bool(made)
+              and hashlib.sha256(made.group(1).encode()).hexdigest() in text and "hubs = 192.0.2.10" in text, r.stderr)
         r = script("uninstall-service.cmd")
         check("uninstall-service.cmd: the firewall rule", "192.0.2.10" not in rule(), rule())
         check("uninstall-service.cmd", r.returncode == 0 and sc("query", "platmon").returncode != 0

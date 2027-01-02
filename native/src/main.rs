@@ -81,6 +81,8 @@ const USAGE: &str = "usage: platmon-server COMMAND
   health [CONFIG]         exit 0 when the server CONFIG configures answers /api/stats, 1 if not, 2 if CONFIG is refused
   config-check [CONFIG]   the settings serve would use as JSON; {\"error\": ...}, the reason on stderr and exit 1 if refused
   set hub ADDRESS...      let the machines at these IP addresses read this device: platmon.ini, the firewall, a restart
+  set hub ADDRESS... --token
+                          and make a token they must send; prints one line to paste into platmon-hub
   unset hub [ADDRESS...]  no longer let them; without ADDRESS, close the device to every other machine
   get hub                 the addresses set
   set token               make a token that other machines must send from then on, and show it once

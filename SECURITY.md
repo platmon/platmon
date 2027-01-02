@@ -93,7 +93,7 @@ Restrict who can reach the port instead ([below](#hardening)).
 - Keep the default `[http] bind = 127.0.0.1` where nothing else reads the device. Where something does, open
   it to that machine only: `platmon set hub <its address>`, a VPN address or an SSH tunnel. See
   [Reading a device from another machine](docs/guides/deployment.md#reading-a-device-from-another-machine).
-- On a network you share, ask for a token too: `platmon set token` ([how](docs/guides/deployment.md#a-token)).
+- On a network you share, ask for a token too: `platmon set hub <its address> --token` ([how](docs/guides/deployment.md#a-token)).
 - Serve the API without the page: `[http] web = no`.
 - With any other `bind` and no `hubs`, limit the port with the host's firewall, or put a reverse proxy
   that adds TLS and authentication in front of a loopback listener.
