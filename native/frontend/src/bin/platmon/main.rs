@@ -67,8 +67,8 @@ platmon measure [host] -- COMMAND prints the energy a command's run used
 
 sudo platmon set hub ADDRESS lets the machine at that IP address read this
 device, platmon unset hub takes that back and platmon get hub lists them;
-with --token it also makes a token they must send and prints one line to
-paste into platmon-hub; sudo platmon set token makes the token alone
+with --token it also makes a token they must send and asks platmon-hub
+there to register this device; sudo platmon set token makes the token alone
 (platmon set -h).
 ";
 

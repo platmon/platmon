@@ -10,7 +10,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: platmon set hub ADDRESS...      let these machines read this device (added to those already set)
-       platmon set hub ADDRESS... --token   and ask them for a new token: prints one line to paste into platmon-hub
+       platmon set hub ADDRESS... --token   and ask them for a new token; platmon-hub there is asked to register the device
+                                       (--hub-port PORT: where it waits, when not on 9788)
        platmon unset hub [ADDRESS...]  no longer let them; without ADDRESS, close the device to every other machine
        platmon get hub                 the addresses set, one a line
        platmon set token               make a new token, which every other machine must send from then on; shown once
@@ -31,7 +32,7 @@ fn installed_config() -> PathBuf {
 
 /// The command: verb is set, unset or get, args what follows it. The exit status: 0 done, 1 not done, 2 wrong use.
 pub fn main(verb: &str, args: &[String]) -> i32 {
-    let (mut path, mut print, mut with_token, mut words, mut it) = (None, false, false, Vec::new(), args.iter());
+    let (mut path, mut print, mut with_token, mut hub_port, mut words, mut it) = (None, false, false, None, Vec::new(), args.iter());
     while let Some(a) = it.next() {
         match a.as_str() {
             "-h" | "--help" => { println!("{}", USAGE); return 0 }
@@ -41,6 +42,10 @@ pub fn main(verb: &str, args: &[String]) -> i32 {
             },
             "--print" => print = true,
             "--token" => with_token = true,
+            "--hub-port" => match it.next().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p > 0) {
+                Some(p) => hub_port = Some(p),
+                None => { eprintln!("{}\nplatmon {}: error: --hub-port needs a port from 1 to 65535", USAGE, verb); return 2 }
+            },
             _ => words.push(a.as_str()),
         }
     }
@@ -51,6 +56,9 @@ pub fn main(verb: &str, args: &[String]) -> i32 {
     };
     if with_token && (verb != "set" || words.first() != Some(&"hub")) {
         return usage("--token goes with set hub");
+    }
+    if hub_port.is_some() && !with_token {
+        return usage("--hub-port goes with set hub --token");
     }
     if words.first() == Some(&"token") {
         if words.len() > 1 { // it may be a token someone chose: not repeated
@@ -76,7 +84,7 @@ pub fn main(verb: &str, args: &[String]) -> i32 {
         return usage(if verb == "set" { "which address?" } else { "get hub takes no address" });
     }
     let installed = path.is_none();
-    done(run(verb, &addresses, with_token, &path.unwrap_or_else(installed_config), installed))
+    done(run(verb, &addresses, with_token.then_some(hub_port.unwrap_or(HUB_PORT)), &path.unwrap_or_else(installed_config), installed))
 }
 
 fn list(addresses: &[IpAddr]) -> String {
@@ -225,10 +233,12 @@ fn write(path: &Path, meant: &Settings, by_hand: &str, edit: impl Fn(&str) -> St
     written
 }
 
-fn run(verb: &str, addresses: &[IpAddr], with_token: bool, path: &Path, installed: bool) -> Result<(), String> {
+/// set, unset and get hub on the configuration at path; with_token: also a new token, and the port on which platmon-hub
+/// at the addresses waits for the request to register the device.
+fn run(verb: &str, addresses: &[IpAddr], with_token: Option<u16>, path: &Path, installed: bool) -> Result<(), String> {
     let old = read(path)?;
     let (bind, hubs, port) = (old.bind, &old.hubs, old.port);
-    let token = old.token.is_some() || with_token;
+    let token = old.token.is_some() || with_token.is_some();
     if verb == "get" {
         if hubs.is_empty() {
             println!("{}", readers(bind, hubs, token));
@@ -241,8 +251,8 @@ fn run(verb: &str, addresses: &[IpAddr], with_token: bool, path: &Path, installe
         return Ok(());
     }
     let (new_bind, after) = change(verb, bind, hubs, addresses)?;
-    let made = if with_token { Some(new_token()?) } else { None };
-    let hash = made.as_ref().map(|(_, hash)| hash.as_str());
+    let made = match with_token { Some(hub_port) => Some((new_token()?, hub_port)), None => None };
+    let hash = made.as_ref().map(|((_, hash), _)| hash.as_str());
     write(path, &Settings { bind: new_bind, hubs: after.clone(), token: hash.map(String::from).or(old.token.clone()), port },
           &format!("bind = {} and hubs = {}{}", new_bind, list(&after), hash.map(|h| format!(" and token_sha256 = {}", h)).unwrap_or_default()),
           |text| {
@@ -250,7 +260,7 @@ fn run(verb: &str, addresses: &[IpAddr], with_token: bool, path: &Path, installe
               hash.map_or(text.clone(), |h| with_key(&text, "token_sha256", h))
           })?;
     let device = address(new_bind, addresses.first().copied());
-    if let Some((token, _)) = &made {
+    if let Some(((token, _), _)) = &made {
         show_token(token, old.token.is_some(), device, port);
     }
     println!("{}: {}.", path.display(), readers(new_bind, &after, token));
@@ -262,7 +272,16 @@ fn run(verb: &str, addresses: &[IpAddr], with_token: bool, path: &Path, installe
     for note in os::firewall(&after, &removed, port) {
         println!("{}", note);
     }
-    if restart(new_bind, port)? && verb == "set" && !with_token {
+    let running = restart(new_bind, port)?;
+    if let Some(((token, _), hub_port)) = made.as_ref().filter(|_| running) {
+        for a in addresses {
+            match ask(*a, *hub_port, token, port, &plain_name(&platform::hostname()), Duration::from_secs(5)) {
+                Ok(()) => println!("platmon-hub at {} has the request to register this device: approve it in Devices if it shows the code {}.", a, code(token)),
+                Err(why) => println!("platmon-hub at {} got no request on port {} ({}). Press Wait for devices in its Devices tab and run this again, or paste the line above there.", a, hub_port, why),
+            }
+        }
+    }
+    if running && verb == "set" && with_token.is_none() {
         println!("Add this device in platmon-hub as {}", device.map_or(format!("http://<this device's address>:{}", port), |a| format!("http://{}", http::shown(&a.to_string(), port))));
         if token {
             println!("It needs the token set before too; platmon set token makes a new one.");
@@ -282,10 +301,41 @@ fn address(bind: IpAddr, peer: Option<IpAddr>) -> Option<IpAddr> {
     Some(socket.local_addr().ok()?.ip()).filter(|a| !a.is_loopback() && !a.is_unspecified())
 }
 
+/// Where platmon-hub takes registration requests while its Devices tab waits for them.
+const HUB_PORT: u16 = 9788;
+
+/// Asks platmon-hub at hub to register this device with token, in one exchange within timeout; the Hub takes the
+/// address from the connection and saves nothing before someone approves it there.
+fn ask(hub: IpAddr, hub_port: u16, token: &str, port: u16, name: &str, timeout: Duration) -> Result<(), &'static str> {
+    use std::io::{Read, Write};
+    let body = format!("{{\"schema_version\": 1, \"name\": \"{}\", \"port\": {}, \"token\": \"{}\"}}", name, port, token);
+    let request = format!("POST /api/registration HTTP/1.0\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                          http::shown(&hub.to_string(), hub_port), body.len(), body);
+    let mut stream = std::net::TcpStream::connect_timeout(&(hub, hub_port).into(), timeout).map_err(|_| "it is not waiting for devices, or a firewall is between")?;
+    let _ = (stream.set_read_timeout(Some(timeout)), stream.set_write_timeout(Some(timeout)));
+    let mut head = [0u8; 12];
+    match stream.write_all(request.as_bytes()).and_then(|()| stream.read_exact(&mut head)) {
+        Ok(()) if head.starts_with(b"HTTP/1.") && &head[8..] == b" 202" => Ok(()),
+        Ok(()) => Err("it refused"),
+        Err(_) => Err("no answer"),
+    }
+}
+
+/// What this device and the Hub both show for a request: six digits of a hash of the token, which do not give it away.
+fn code(token: &str) -> String {
+    let hash = sha256::hex(format!("platmon registration {}", token).as_bytes()).to_uppercase();
+    format!("{}-{}", &hash[..3], &hash[3..6])
+}
+
+/// A host name that needs no escapes in a URL or in JSON, else none.
+fn plain_name(name: &str) -> String {
+    if name.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c)) { name.into() } else { String::new() }
+}
+
 /// This device as one line to paste into platmon-hub: its address, token and name.
 fn line(token: &str, address: IpAddr, port: u16, name: &str) -> String {
-    let plain = !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c));
-    format!("http://platmon:{}@{}/{}", token, http::shown(&address.to_string(), port), if plain { format!("#{}", name) } else { String::new() })
+    let name = plain_name(name);
+    format!("http://platmon:{}@{}/{}", token, http::shown(&address.to_string(), port), if name.is_empty() { name } else { format!("#{}", name) })
 }
 
 /// Shows a token just made, before the restart: it must not be lost when that fails.
@@ -540,6 +590,35 @@ mod tests {
     }
 
     #[test]
+    fn a_registration_request() {
+        use std::io::{Read, Write};
+        let token = "0123456789abcdef0123456789abcdef";
+        assert_eq!(code(token), "276-29A"); // as platmon-hub's tests have it
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        for (answer, expected) in [("HTTP/1.0 202 Accepted\r\n\r\n", Ok(())), ("HTTP/1.0 503 No\r\n\r\n", Err("it refused")), ("", Err("no answer"))] {
+            let hub = std::net::TcpListener::bind((lo, 0)).unwrap();
+            let port = hub.local_addr().unwrap().port();
+            let served = std::thread::spawn(move || {
+                let (mut s, _) = hub.accept().unwrap();
+                let (mut got, mut buf) = (String::new(), [0u8; 1024]);
+                while !got.ends_with('}') {
+                    let n = s.read(&mut buf).unwrap();
+                    got.push_str(std::str::from_utf8(&buf[..n]).unwrap());
+                }
+                s.write_all(answer.as_bytes()).unwrap();
+                got
+            });
+            assert_eq!(ask(lo, port, token, 9797, "orin", Duration::from_secs(5)), expected);
+            let got = served.join().unwrap();
+            let (head, body) = got.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("POST /api/registration HTTP/1.0\r\n") && head.contains(&format!("Content-Length: {}", body.len())));
+            assert_eq!(body, format!("{{\"schema_version\": 1, \"name\": \"orin\", \"port\": 9797, \"token\": \"{}\"}}", token));
+            assert!(ask(lo, port, token, 9797, "orin", Duration::from_secs(5)).is_err()); // no longer there
+        }
+        assert_eq!((plain_name("orin-1.lan"), plain_name("a\"b")), ("orin-1.lan".into(), String::new()));
+    }
+
+    #[test]
     fn only_the_keys_line_goes() {
         let text = "; key = 1\n[core]\nkey = 2\n[http]\nport = 1\nKey: 3\nkey2 = 4\n; key = 5\nkey = 6\n[wifi]\nkey = 7";
         assert_eq!(without_key(text, "key"), text.replace("Key: 3\n", "").replace("key = 6\n", ""));
@@ -552,27 +631,27 @@ mod tests {
         let path = dir.join("platmon.ini");
         let shipped = "; comment\n[http]\nenabled = yes\nbind = 127.0.0.1\nport = 9797\nhubs =\n\n[wifi]\ninterval = 5\n";
         std::fs::write(&path, shipped).unwrap();
-        run("set", &ips("192.0.2.1,192.0.2.2"), false, &path, false).unwrap();
+        run("set", &ips("192.0.2.1,192.0.2.2"), None, &path, false).unwrap();
         assert_eq!(read(&path).unwrap(), Settings { bind: "0.0.0.0".parse().unwrap(), hubs: ips("192.0.2.1,192.0.2.2"), token: None, port: 9797 });
-        run("unset", &[], false, &path, false).unwrap();
+        run("unset", &[], None, &path, false).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), shipped); // back as it was
         // a token: another each time, kept by set hub, and its line gone with it
         token("set", &path, false).unwrap();
         let first = read(&path).unwrap().token.unwrap();
         token("set", &path, false).unwrap();
-        run("set", &ips("192.0.2.1"), false, &path, false).unwrap();
+        run("set", &ips("192.0.2.1"), None, &path, false).unwrap();
         let both = read(&path).unwrap();
         assert!(both.token.as_ref().is_some_and(|t| *t != first) && both.hubs == ips("192.0.2.1"));
-        run("set", &ips("192.0.2.1"), true, &path, false).unwrap(); // both at once: a new token
+        run("set", &ips("192.0.2.1"), Some(1), &path, false).unwrap(); // both at once: a new token
         let all = read(&path).unwrap();
         assert!(all.token.is_some() && all.token != both.token && all.hubs == both.hubs);
-        run("unset", &[], false, &path, false).unwrap();
+        run("unset", &[], None, &path, false).unwrap();
         token("unset", &path, false).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), shipped);
         // a value continued on the next line would be left half behind
         let odd = "[http]\nbind = 0.0.0.0\nhubs = 192.0.2.1,\n  192.0.2.2\n";
         std::fs::write(&path, odd).unwrap();
-        assert!(run("unset", &ips("192.0.2.1"), false, &path, false).unwrap_err().contains("by hand"));
+        assert!(run("unset", &ips("192.0.2.1"), None, &path, false).unwrap_err().contains("by hand"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), odd);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1); // no file left beside it
         std::fs::remove_dir_all(&dir).unwrap();

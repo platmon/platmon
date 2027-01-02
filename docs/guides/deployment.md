@@ -271,9 +271,14 @@ make the device ask for a token too:
 sudo platmon set hub 192.168.0.10 --token   # opens the device to the Hub and makes a token, in one step
 ```
 
-It prints one line with the device's address, token and name, such as
-`http://platmon:<token>@192.168.0.151:9797/#orin`. Paste it into platmon-hub 1.4.0 or later (**Devices**, **Add device**; or
-`platmon-hub nodes --file nodes.json add --line`) and save. Treat the line as a password. The token alone:
+Before running it, open **Devices**, **Add device**, **Wait for devices** in platmon-hub 1.4.0 or later (started with
+`--web-admin`). The device then asks the Hub to register it, with its name, port and token, and both show a code: press
+**Approve** if they are the same. Nothing has to be copied. The Hub's computer must let in TCP port 9788; where the Hub waits
+on another port, add `--hub-port PORT` (the Hub's page shows the whole command).
+
+Without that, the command also prints one line with the device's address, token and name, such as
+`http://platmon:<token>@192.168.0.151:9797/#orin`. Paste it into the address field of **Add device**, or into
+`platmon-hub nodes --file nodes.json add --line`. Treat the line as a password. The token alone:
 
 ```sh
 sudo platmon set token      # makes a token, shows it once and restarts the service
