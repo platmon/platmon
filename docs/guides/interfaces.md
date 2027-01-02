@@ -74,7 +74,7 @@ does not explain, such as an invalid port, in one line where Python printed a tr
 
 `sudo platmon set hub ADDRESS...`, `sudo platmon unset hub [ADDRESS...]` and `platmon get hub` set and list the only
 other machines the service answers: [Reading a device from another machine](deployment.md#reading-a-device-from-another-machine).
-`sudo platmon set token`, `sudo platmon unset token` and `platmon get token` make it ask them for [a token](deployment.md#a-token) too.
+`sudo platmon set token`, `sudo platmon unset token` and `platmon get token` make it ask them for [a token](deployment.md#a-token) too; `sudo platmon set hub ADDRESS --token` does both at once.
 They act on this device's installed service, through its `platmon-server`. Exit codes: 0 done, 1 not done, 2
 wrong use. A host named `set`, `unset` or `get` is written with its port, `set:9797`.
 
