@@ -403,3 +403,142 @@ fn measure_a_command_a_signal_ended_exits_as_a_shell_does() {
     let err = text(&r.stderr);
     assert!(r.status.code() == Some(128 + 15) && err.lines().any(|l| l.starts_with("VDD_IN")), "{err}"); // still measured
 }
+
+/// The command in a Windows pseudoconsole, which is what Windows Terminal gives it: its keys and its screen as
+/// the terminal gets them.
+#[cfg(windows)]
+mod console {
+    use super::{serve, FULL};
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::os::windows::io::FromRawHandle;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, SetConsoleCtrlHandler, COORD, HPCON};
+    use windows_sys::Win32::System::Pipes::CreatePipe;
+    use windows_sys::Win32::System::Threading::*;
+
+    struct Session {
+        console: HPCON,
+        process: HANDLE,
+        keys: File,
+        screen: Arc<Mutex<Vec<u8>>>,
+    }
+
+    fn pipe() -> (HANDLE, HANDLE) {
+        let (mut read, mut write) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: writes the two new handles.
+        assert_ne!(unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 0) }, 0);
+        (read, write)
+    }
+
+    impl Session {
+        fn start(cols: i16, rows: i16) -> Session {
+            let ((input, keys), (output, drawn)) = (pipe(), pipe());
+            let command = format!("\"{}\" {} 0.2", env!("CARGO_BIN_EXE_platmon"), serve(Some(FULL)));
+            let mut command: Vec<u16> = command.encode_utf16().chain([0]).collect();
+            let mut console: HPCON = 0;
+            // SAFETY: handles of ours; the attribute list lives in a buffer of the size asked for, until the process is created.
+            let process = unsafe {
+                // a runner that started this in a new process group left Ctrl+C ignored, which a child inherits
+                SetConsoleCtrlHandler(None, 0);
+                assert_eq!(CreatePseudoConsole(COORD { X: cols, Y: rows }, input, drawn, 0, &mut console), 0);
+                CloseHandle(input);
+                CloseHandle(drawn);
+                let mut size = 0;
+                InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
+                let mut list = vec![0usize; size.div_ceil(size_of::<usize>())];
+                let list: LPPROC_THREAD_ATTRIBUTE_LIST = list.as_mut_ptr().cast();
+                assert_ne!(InitializeProcThreadAttributeList(list, 1, 0, &mut size), 0);
+                assert_ne!(UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize, console as *const _,
+                                                     size_of::<HPCON>(), std::ptr::null_mut(), std::ptr::null()), 0);
+                let mut startup: STARTUPINFOEXW = std::mem::zeroed();
+                startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+                startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES; // none: the console's, not the test runner's redirected ones
+                startup.lpAttributeList = list;
+                let mut started: PROCESS_INFORMATION = std::mem::zeroed();
+                assert_ne!(CreateProcessW(std::ptr::null(), command.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0,
+                                          EXTENDED_STARTUPINFO_PRESENT, std::ptr::null(), std::ptr::null(), &startup.StartupInfo,
+                                          &mut started), 0, "{}", std::io::Error::last_os_error());
+                DeleteProcThreadAttributeList(list);
+                CloseHandle(started.hThread);
+                started.hProcess
+            };
+            let screen = Arc::new(Mutex::new(Vec::new()));
+            // SAFETY: the pipe ends this side keeps, each owned by one File from here on.
+            let (mut output, keys) = unsafe { (File::from_raw_handle(output), File::from_raw_handle(keys)) };
+            let into = screen.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n @ 1..) = output.read(&mut buf) { into.lock().unwrap().extend_from_slice(&buf[..n]) }
+            });
+            Session { console, process, keys, screen }
+        }
+
+        fn press(&mut self, keys: &str) {
+            self.screen.lock().unwrap().clear(); // what shows from here on is the answer to the keys
+            self.keys.write_all(keys.as_bytes()).unwrap();
+        }
+
+        fn shows(&self, text: &str) {
+            let end = Instant::now() + Duration::from_secs(20);
+            loop {
+                let screen = String::from_utf8_lossy(&self.screen.lock().unwrap()).into_owned();
+                if screen.contains(text) { return }
+                assert!(Instant::now() < end, "no {:?} in {:?}", text, screen);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        fn exit_code(&self) -> u32 {
+            let mut code = u32::MAX;
+            // SAFETY: the process handle is open until Drop.
+            unsafe {
+                assert_eq!(WaitForSingleObject(self.process, 20_000), WAIT_OBJECT_0, "still running: {:?}",
+                           String::from_utf8_lossy(&self.screen.lock().unwrap()));
+                GetExitCodeProcess(self.process, &mut code);
+            }
+            code
+        }
+    }
+
+    impl Drop for Session {
+        fn drop(&mut self) {
+            // SAFETY: ends and closes what start() opened; the process may have ended already.
+            unsafe {
+                TerminateProcess(self.process, 1);
+                CloseHandle(self.process);
+                ClosePseudoConsole(self.console);
+            }
+        }
+    }
+
+    #[test]
+    fn a_console_gets_the_live_view() {
+        // 12 rows, fewer than the plain screen has: printed whole every interval, its top went into the scrollback
+        let mut s = Session::start(80, 12);
+        s.shows("1-7");
+        std::thread::sleep(Duration::from_secs(1)); // some five updates
+        let drawn = String::from_utf8_lossy(&s.screen.lock().unwrap()).into_owned();
+        assert!(drawn.matches("MAXN_SUPER").count() <= 2, "{:?}", drawn); // updates rewrite only what changed
+        s.press("7");
+        s.shows("Ubuntu"); // System, the only view with it
+        s.press("\x1b[F"); // End
+        s.shows("Service"); // the last line, below the window before
+        s.press("q");
+        assert_eq!(s.exit_code(), 0);
+    }
+
+    #[test]
+    fn a_console_resized_is_drawn_again_and_ctrl_c_ends_quietly() {
+        let mut s = Session::start(80, 12);
+        s.shows("1-7");
+        s.press("");
+        // SAFETY: the pseudoconsole is open until Drop.
+        assert_eq!(unsafe { ResizePseudoConsole(s.console, COORD { X: 110, Y: 40 }) }, 0);
+        s.shows("Temperature"); // the view's whole name, "Temp" at 80 columns
+        s.press("\x03");
+        assert_eq!(s.exit_code(), 0);
+    }
+}

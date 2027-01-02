@@ -12,6 +12,10 @@ API schema versions are independent of release versions.
   (`ProtectHome=yes`), so its filesystem was missing from every view. The unit now has `ProtectHome=read-only`, with
   `/root` and `/run/user` still inaccessible; the service reads the filesystem's size there, never a file.
 
+- **Windows: `platmon` shows the live view.** In Windows Terminal or a console window it is the same screen as on Linux:
+  views switched with `1`-`7`, `Tab` or the arrow keys, scrolled, `q` to quit, and the terminal as it was afterwards.
+  Before, it printed every section again each second, and in a window shorter than that the top of each one piled up in
+  the scrollback, like a log. `--once`, pipes and files are unchanged.
 - **Windows: the tray appears right after the installation.** A double-clicked installer starts it as it finishes, for the
   user at the desktop and without administrator rights; before, it came with the next login only. `msiexec /qn` still
   starts none, but an upgrade with it starts a tray that was running again (from this release's tray on).

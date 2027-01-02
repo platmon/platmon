@@ -54,9 +54,11 @@ content above and below. Switching views renders already received data;
 it makes no additional service request.
 
 Set `NO_COLOR=1` for monochrome output or `PLATMON_ASCII=1` for terminals
-where box/block glyphs occupy two columns. With `--once`, redirected output
-or Windows, the client uses a plain screen containing every section,
-matching `/text`; `--view` is intended for the interactive UI.
+where box/block glyphs occupy two columns. With `--once` or redirected output,
+the client uses a plain screen containing every section,
+matching `/text`; `--view` is intended for the interactive UI. Windows has the
+live view too, in Windows Terminal and in the console window of Windows 10 and
+later; up to 1.13.0 it had the plain screen only.
 
 The device's `platmon` command is installed automatically by the package
 (`/usr/bin`), source-systemd installer (`/usr/local/bin`) or Docker

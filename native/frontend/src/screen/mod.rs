@@ -1,6 +1,6 @@
 //! The live terminal screen, frontends/cli.py's screen() ported (cli.py is in the git history), and what it
 //! draws with: the same data, wording and levels as the web page, one view at a time. Pure: lines of text
-//! from a snapshot, a width and a height; the terminal itself is term.rs's. Where cli.py would raise on a
+//! from a snapshot, a width and a height; the terminal itself is term.rs's (console.rs's on Windows). Where cli.py would raise on a
 //! malformed answer (a key missing, None formatted as a number), this draws what it can instead (the plain
 //! screen, render.rs, still refuses).
 //!
@@ -13,9 +13,7 @@ mod spec;
 mod views;
 
 pub use attention::{attention, metrics, Metric};
-#[cfg(unix)]
-pub use format::make_style;
-pub use format::{fit, g, strip, vlen, Style};
+pub use format::{fit, g, make_style, strip, vlen, Style};
 pub use spec::{views, Limits};
 
 use crate::json::Value;

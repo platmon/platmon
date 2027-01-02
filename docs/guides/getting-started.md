@@ -233,8 +233,8 @@ needed; a new terminal then finds it):
   [Environment]::GetEnvironmentVariable('Path', 'User') + ';C:\Program Files\platmon', 'User')
 ```
 
-Then `platmon --once`, `platmon` or `platmon 192.168.55.53` work as on Linux. On Windows it shows the plain
-screen with every section, redrawn in place, instead of the live view; piped or redirected, it writes the code
+Then `platmon --once`, `platmon` or `platmon 192.168.55.53` work as on Linux, the live view included (up
+to 1.13.0 the plain screen with every section, repeated); piped or redirected, it writes the code
 page, a character the code page lacks as `?`. Up to 1.8.2 the zip has no client:
 take `frontends/cli.py` from the release source archive (`platmon-<version>.tar.gz`) and run
 `python cli.py --once`; piping or redirecting its output there fails with `UnicodeEncodeError` on a code page

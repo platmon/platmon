@@ -130,7 +130,6 @@ impl Style {
 }
 
 /// make_style(): NO_COLOR: no colors; ASCII glyphs without UTF-8, or with PLATMON_ASCII=1.
-#[cfg(unix)] // the live view's, which Windows does not have
 pub fn make_style(no_color: Option<&str>, ascii: Option<&str>, utf8: bool) -> Style {
     Style::new(no_color.map_or(true, str::is_empty), utf8 && ascii != Some("1"))
 }
@@ -315,7 +314,6 @@ mod tests {
         assert!(cut.ends_with("\x1b[0m"));
     }
 
-    #[cfg(unix)]
     #[test]
     fn ascii_on_request() {
         assert_eq!(make_style(None, None, true).full, "█");

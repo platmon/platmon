@@ -1,13 +1,12 @@
 //! The live view's terminal on Unix (cli.py's Terminal, interactive() and shutil.get_terminal_size()):
 //! the alternate screen, a hidden cursor and keys without Enter, all restored on exit, Ctrl+C included.
 //! Written for any Unix (termios, select, SIGWINCH), not Linux only.
-use std::io::Write;
+use crate::frame::{self, out, ENTER, LEAVE};
+pub use crate::frame::Event;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-const ENTER: &str = "\x1b[?1049h\x1b[?25l";
-const LEAVE: &str = "\x1b[0m\x1b[?25h\x1b[?1049l";
 /// The resize pipe's write end, for the SIGWINCH handler; -1 outside the live view.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 /// The terminal's settings before the live view, for the SIGINT handler.
@@ -27,18 +26,13 @@ pub fn interactive() -> bool {
     isatty(0) && isatty(1) && !matches!(std::env::var("TERM").unwrap_or_default().as_str(), "" | "dumb")
 }
 
-/// shutil.get_terminal_size(): COLUMNS and LINES when set, else stdout's size, else 80x24.
 pub fn size() -> (usize, usize) {
-    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.trim().parse::<i64>().ok()).filter(|v| *v > 0).map(|v| v as usize);
-    let (cols, lines) = (env("COLUMNS"), env("LINES"));
-    if let (Some(c), Some(l)) = (cols, lines) {
-        return (c, l);
-    }
-    // SAFETY: TIOCGWINSZ fills a winsize; on failure it stays zeroed.
-    let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
-    unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) };
-    let or = |v: u16, d: usize| if v > 0 { v as usize } else { d };
-    (cols.unwrap_or(or(ws.ws_col, 80)), lines.unwrap_or(or(ws.ws_row, 24)))
+    frame::size(|| {
+        // SAFETY: TIOCGWINSZ fills a winsize; on failure it stays zeroed.
+        let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+        unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) };
+        (ws.ws_col as usize, ws.ws_row as usize)
+    })
 }
 
 extern "C" fn resized(_: libc::c_int) {
@@ -68,23 +62,12 @@ pub fn exit_on_interrupt() {
     unsafe { libc::signal(libc::SIGINT, interrupted as extern "C" fn(libc::c_int) as libc::sighandler_t) };
 }
 
-pub enum Event {
-    Tick,
-    Resize,
-    Keys(String),
-}
-
 pub struct Terminal {
     shown: Vec<String>,
     clear: bool,
     keys: bool,
     wake: [i32; 2],
     old_winch: libc::sighandler_t,
-}
-
-fn out(text: &str) {
-    let mut o = std::io::stdout().lock();
-    let _ = o.write_all(text.as_bytes()).and_then(|_| o.flush());
 }
 
 impl Terminal {
@@ -115,17 +98,7 @@ impl Terminal {
 
     /// Rewrites only the lines that changed since the last frame.
     pub fn draw(&mut self, lines: Vec<String>) {
-        let mut o = String::new();
-        if self.clear { o.push_str("\x1b[H\x1b[2J") }
-        for (n, line) in lines.iter().enumerate() {
-            if self.clear || n >= self.shown.len() || self.shown[n] != *line {
-                o.push_str(&format!("\x1b[{};1H{}\x1b[K", n + 1, line));
-            }
-        }
-        if lines.len() < self.shown.len() {
-            o.push_str(&format!("\x1b[{};1H\x1b[J", lines.len() + 1));
-        }
-        if !o.is_empty() { out(&o) }
+        frame::draw(&self.shown, &lines, self.clear);
         self.shown = lines;
         self.clear = false;
     }
