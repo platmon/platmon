@@ -7,7 +7,8 @@
 //! attention list and the readings from the command's code (../../screen/). Not reachable when the service
 //! does not answer or is stale or starting; critical or warning from attention(), warning also when degraded.
 //! A click opens the web page. Linux: a StatusNotifierItem over D-Bus (sni.rs, dbus.rs); Windows: a
-//! notification-area icon (win.rs), whose menu can also ask GitHub for a newer release (update.rs).
+//! notification-area icon (win.rs), whose menu can also open the command in a terminal, ask GitHub for a newer
+//! release (update.rs) and end the tray.
 //!
 //! Exit codes: 0 --help, --version, --autostart and --no-autostart done; 1 a failure (no session bus, the bus
 //! lost, the window or the autostart entry not written); 2 a usage error; 3 (Linux) no StatusNotifierWatcher on

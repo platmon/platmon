@@ -204,9 +204,16 @@ platmon-tray --no-autostart      # remove that login entry
   `CPU 23% · RAM 41% · 52°C` (mean CPU, memory, hottest temperature); otherwise up to three attention
   entries, critical first. It fits Windows's 128-character limit.
 - **Click:** opens `http://host:port/` in the default browser (`xdg-open` on Linux).
-- **Menu (Windows, right click):** **Open platmon**, the same as a click, and **Check for updates**, which
-  asks GitHub for the latest release and says whether it is newer than this tray's version, offering its
-  page. It downloads and installs nothing. Linux has no menu: the package manager brings new versions.
+- **Menu (Windows, right click):**
+  - **Open in browser**, the same as a click;
+  - **Open in terminal**, the `platmon` command for the same service in a terminal window (Ctrl+C or closing
+    the window ends it; if it cannot read the service, the window stays open with the reason);
+  - **Check for updates**, which asks GitHub for the latest release and says whether it is newer than this
+    tray's version, offering its page. It downloads and installs nothing;
+  - **Exit**, which ends the tray only: the service goes on, and the tray is back at the next login where it
+    starts at login.
+
+  Linux has no menu.
 - **Requests:** `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s (about
   0.22 requests/s); read-only, it never controls the service. Several hosts belong in platmon-hub.
   Nothing goes to the internet by itself: only **Check for updates**, when chosen, sends one request to
@@ -225,8 +232,7 @@ login (HKLM `Run`); uninstalling closes it and removes that. A silent installati
 from the next login on only; a silent upgrade closes a running tray and starts it again. One tray runs per host: starting
 it again replaces the one running. From the zip it starts only when
 run, or at your login after `platmon-tray --autostart` (HKCU `Run`; `--no-autostart` removes it, not the
-installer's entry). The menu has no item to quit it: Task Manager ends it, and Settings > Apps > Startup
-turns the login start off.
+installer's entry). **Exit** in its menu ends it; Settings > Apps > Startup turns the login start off.
 
 ## HTTP and plain-text access
 
