@@ -2,7 +2,7 @@
 
 > **TL;DR**
 > - Which [platmon-hub](https://github.com/platmon/platmon-hub) release reads which platmon release, and
->   what each pairing was checked by. Current releases: platmon 1.13.0, platmon-hub 1.3.0.
+>   what each pairing was checked by. Current releases: platmon 1.14.0, platmon-hub 1.3.0.
 > - platmon-hub 1.3.0 and 1.2.0 read every platmon release from 1.0.0 on (1.2.0 checked up to 1.12.0), and
 >   1.1.1 from 1.0.0 to 1.8.2. Their
 >   opt-in raw capture needs platmon 1.3.0 or later; older releases have no replay, and Hub 1.1.0 and later
@@ -17,6 +17,7 @@ ran on it.
 | platmon | platmon-hub 1.3.0 | platmon-hub 1.2.0 | platmon-hub 1.1.1 | platmon-hub 1.0.0, 1.1.0 |
 | --- | --- | --- | --- | --- |
 | next release (`main`) | **CI**: every build | not checked | not checked | not checked |
+| 1.14.0 | **CI**: every build up to its tag | not checked | not checked | not checked |
 | 1.13.0 | **CI**: every build since 2026-12-24, up to its tag | **CI**: its builds until 2026-12-24, not its tag | not checked | not checked |
 | 1.12.0 | **declared** | **CI**: every build up to its tag | not checked | not checked |
 | 1.11.0 | **declared** | **CI**: every build up to its tag | not checked | not checked |

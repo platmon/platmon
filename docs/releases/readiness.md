@@ -1,8 +1,10 @@
 # Release readiness
 
 > **TL;DR**
-> - Release gates and evidence per version, newest first (1.13.0 at the top).
+> - Release gates and evidence per version, newest first (1.14.0 at the top).
 > - Each gate lists what was verified (tests, native equivalence, packages, devices, soak) and what was not.
+> - 1.14.0, the live view, the tray's menu and the tray's start after the installation on Windows, and two storage
+>   fixes on Linux: in preparation. CI passed on every merged change; the device checks and soaks are open.
 > - 1.13.0, the Linux default bind `127.0.0.1` with `platmon set hub`, security fixes, GPU memory and several
 >   GPUs, and more of the collected values on every screen: published
 >   2026-12-26 and in the APT repository. CI passed on every merged change; the checks passed on the Orin, a Windows
@@ -49,6 +51,40 @@
 >   After publishing, the Orin went from 1.6.0 to 1.7.0 with `apt install platmon` (2026-11-03).
 >   Not verified for 1.7.0: the root unit's soak and its sandbox, `hub_check.py`, armhf on a real device
 >   under systemd, `apt upgrade` to it on a real device.
+
+## 1.14.0 release gate (2027-01-02)
+
+Changes since 1.13.0 (CHANGELOG.md): btrfs capacity and a separate `/home` filesystem, with `ProtectHome=read-only`
+in the unit (#286); the tray started by the Windows installer, one per host (#288); the tray's menu with "Check for
+updates" (#289), the selected interface and Exit (#291); the live view in a Windows console (#292). The actions of
+the workflows are pinned to commits (#290): this release is the first one built with them.
+
+The HTTP API's schema versions, `platmon.ini` and the `platmon` command's options are unchanged from 1.13.0. The
+server's only change is in the Linux storage collector; the Windows server's source is 1.13.0's but for the version.
+No thread, buffer, HTTP, allocation, background collection or Rust version change, so the soaks are the default ones
+(native/README.md, "How long a release soaks"): 12 h on the Orin and on one Windows PC, and there the accelerated one.
+
+Verified for this release so far:
+
+| check | result |
+| --- | --- |
+| CI on each merged PR (#286, #288 to #292) | passed |
+
+Open before the release:
+
+- The Orin: the arm64 deb's server as a user unit, `deploy_check.py checks` and `soak --hours 12`.
+- A Windows PC: the zip's server as the candidate service, `windows_check.py checks`, `soak --hours 12` and
+  `soak --accel --hours 20`.
+- A real Windows desktop, which CI's runner cannot show (it is elevated and has no desktop user): the tray without
+  administrator rights after a double-clicked installer, also from an administrator shell; the menu and the message
+  boxes of "Check for updates"; Exit's UAC prompt, accepted and declined; the live view in Windows Terminal.
+
+Open:
+
+- btrfs and a separate `/home` under the packaged unit on a real host.
+- Carried over from 1.13.0: the upgrade of a device whose `platmon.ini` was never edited, an NVIDIA GPU's driver
+  under native Linux, an AMD GPU's memory, several GPUs, RAPL and a battery's draw on real Linux hosts, the NPU under
+  load on Windows, the release packages on the Orin, armhf on a real device.
 
 ## 1.13.0 release gate (2026-12-24)
 

@@ -76,6 +76,10 @@ collected values on every screen; the owner chose 1.13.0 over 2.0.0 for the chan
 [release readiness](../releases/readiness.md#1130-release-gate-2026-12-24). Its checks and
 24 h soaks on the Orin and two Windows PCs are done, one reading accepted. Published 2026-12-26, in the APT repository.
 
+1.14.0 (owner, 2027-01-02) releases what `main` gained after 1.13.0: on Windows the live view in the terminal, the
+tray's menu and the tray's start after the installation, on Linux the capacity of btrfs filesystems and of a separate
+`/home`. Its gate is in [release readiness](../releases/readiness.md#1140-release-gate-2027-01-02).
+
 ## Windows build (2026-10-26)
 
 The native server's Windows build (`x86_64-pc-windows-msvc`, native/README.md "Windows") collects
