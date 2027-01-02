@@ -6,8 +6,8 @@
 //!   platmon measure [host[:port]] [--idle SECONDS] -- command [args ...]      (measure.rs)
 //!   platmon set hub ADDRESS... | unset hub [ADDRESS...] | get hub             (this device's server runs them)
 //!
-//! On an interactive Unix terminal the live view is screen/ (term.rs draws it); --once, pipes and
-//! Windows print the plain screen, render.rs, which the server's /text answers with too.
+//! On an interactive terminal the live view is screen/ (term.rs draws it, console.rs on Windows); --once and
+//! pipes print the plain screen, render.rs, which the server's /text answers with too.
 //!
 //! Test hook, not for users: `platmon --screen-script` reads one JSON request per stdin line
 //! ({"stats", "obs", "width", "height", "view", "offset", "status": {"state", "age", "error", "addr",
@@ -15,8 +15,9 @@
 //! {"lines": screen(), "scroll": [offset, page], "attention": [[name, value, level], ...]} ({"keys", "view",
 //! "offset", "page"}: {"view", "offset"} after those keys), so tests/frontends/test_cli_screen.py can check
 //! frames without a terminal and test_ui_spec.py the attention list against the web page's.
+mod frame;
 mod measure;
-#[cfg(unix)]
+#[cfg_attr(windows, path = "console.rs")]
 mod term;
 
 // ../../lib.rs: the HTTP client and the screen, shared with the tray; ../../../shared (through lib.rs):
@@ -239,13 +240,6 @@ fn stdout_utf8() -> bool {
     }
 }
 
-fn stdout_isatty() -> bool {
-    #[cfg(unix)]
-    { term::stdout_isatty() }
-    #[cfg(windows)]
-    { std::io::IsTerminal::is_terminal(&std::io::stdout()) }
-}
-
 #[cfg(windows)]
 mod win {
     use windows_sys::Win32::Globalization::{GetACP, WideCharToMultiByte, CP_ACP, WC_NO_BEST_FIT_CHARS};
@@ -271,23 +265,6 @@ mod win {
             buf
         }
     }
-
-    unsafe extern "system" fn ctrl_c(_: u32) -> windows_sys::core::BOOL {
-        std::process::exit(0)
-    }
-
-    /// Ctrl+C: quiet, exit 0, as cli.py's KeyboardInterrupt.
-    pub fn exit_on_interrupt() {
-        // SAFETY: registers a handler routine with the console.
-        unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(ctrl_c), 1) };
-    }
-}
-
-fn exit_on_interrupt() {
-    #[cfg(unix)]
-    term::exit_on_interrupt();
-    #[cfg(windows)]
-    win::exit_on_interrupt();
 }
 
 /// aged(): an /api/observations answer as of seconds after it arrived: each observation's age grows by
@@ -360,7 +337,6 @@ fn explain(addr: &str, e: &Error) -> String {
 }
 
 /// data_age(): seconds since the data was read: the server's data_age_ms plus the time since it arrived.
-#[cfg(unix)]
 fn data_age(s: &Value, got: Instant, now: Instant) -> f64 {
     let age = s.get("sample").and_then(|x| x.get("data_age_ms")).and_then(|a| render::num(a).ok()).filter(|a| *a >= 0.0);
     age.map_or(0.0, |a| a / 1000.0) + now.saturating_duration_since(got).as_secs_f64()
@@ -368,7 +344,6 @@ fn data_age(s: &Value, got: Instant, now: Instant) -> f64 {
 
 /// The live view on an interactive terminal: one request per interval, nothing in between; keys switch
 /// the view without asking the service for anything more.
-#[cfg(unix)]
 fn live(addr: &str, interval: f64, obs_cache: &mut Observations, first: (Value, Option<Value>), view: String, lim: &screen::Limits) {
     let st = screen::make_style(std::env::var("NO_COLOR").ok().as_deref(), std::env::var("PLATMON_ASCII").ok().as_deref(), stdout_utf8());
     let keep = (10.0 / interval).round_ties_even().max(1.0) as usize;
@@ -502,8 +477,7 @@ fn main() {
     if a.once {
         return print(&plain_screen(&addr, &first.0, first.1.as_ref(), utf8), utf8);
     }
-    exit_on_interrupt();
-    #[cfg(unix)]
+    term::exit_on_interrupt();
     if term::interactive() {
         let mut lim = screen::Limits::new();
         if let Ok(status) = net::get_json(&addr, "/api/status") { // the server's [thresholds]; read once
@@ -511,9 +485,9 @@ fn main() {
         }
         return live(&addr, a.interval, &mut obs, first, a.view.unwrap_or_else(|| "overview".into()), &lim);
     }
-    // not a terminal (a pipe, a log, Windows): the plain screen. A console redraws it in place; a pipe or a
-    // log gets no escapes, a blank line between snapshots.
-    let clear = if stdout_isatty() { "\x1b[H\x1b[J" } else { "" };
+    // not a terminal (a pipe, a log), or one without keys or escapes: the plain screen. A terminal is cleared before each
+    // snapshot; a pipe or a log gets no escapes, a blank line between snapshots.
+    let clear = if term::stdout_isatty() { "\x1b[H\x1b[J" } else { "" };
     let (mut lead, mut out) = (clear, plain_screen(&addr, &first.0, first.1.as_ref(), utf8));
     let step = Duration::try_from_secs_f64(a.interval).unwrap_or(Duration::from_secs(1 << 31));
     loop {
@@ -549,7 +523,6 @@ mod tests {
         assert_eq!(body["groups"]["wifi"]["observation"]["stale"], Value::Bool(false));
     }
 
-    #[cfg(unix)]
     #[test]
     fn data_age_is_the_servers_plus_time_since() {
         let got = Instant::now();
