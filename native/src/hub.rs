@@ -1,7 +1,9 @@
 //! `set hub`, `unset hub` and `get hub`: the machines [http] hubs lets read this device, written to platmon.ini
-//! with the bind address that goes with them; for the installed service also its firewall rule and restart. The
-//! platmon command passes these on to the server beside it, so a device without the command has them too.
-use crate::{config, http};
+//! with the bind address that goes with them; for the installed service also its firewall rule and restart.
+//! `set token`, `unset token` and `get token`: the token other machines must send besides, of which platmon.ini
+//! (readable by every user of the device) holds the SHA-256 only. The platmon command passes these on to the
+//! server beside it, so a device without the command has them too.
+use crate::{config, http, platform, sha256};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,8 +12,13 @@ use std::time::{Duration, Instant};
 const USAGE: &str = "usage: platmon set hub ADDRESS...      let these machines read this device (added to those already set)
        platmon unset hub [ADDRESS...]  no longer let them; without ADDRESS, close the device to every other machine
        platmon get hub                 the addresses set, one a line
+       platmon set token               make a new token, which every other machine must send from then on; shown once
+       platmon unset token             no longer ask for a token
+       platmon get token               whether a token is set (the token itself is not kept)
+       platmon set token --print       only make a token and the platmon.ini line for it, and change nothing
 Changing them needs root (sudo) or an administrator. ADDRESS is an IP address of the machine that runs
-platmon-hub, or a browser. --config FILE: only edit FILE, without the firewall and the restart.";
+platmon-hub, or a browser. The token is for platmon-hub, or the password a browser asks for (any user name); this
+device itself needs none. --config FILE: only edit FILE, without the firewall and the restart.";
 
 /// The installed service's configuration.
 fn installed_config() -> PathBuf {
@@ -23,7 +30,7 @@ fn installed_config() -> PathBuf {
 
 /// The command: verb is set, unset or get, args what follows it. The exit status: 0 done, 1 not done, 2 wrong use.
 pub fn main(verb: &str, args: &[String]) -> i32 {
-    let (mut path, mut words, mut it) = (None, Vec::new(), args.iter());
+    let (mut path, mut print, mut words, mut it) = (None, false, Vec::new(), args.iter());
     while let Some(a) = it.next() {
         match a.as_str() {
             "-h" | "--help" => { println!("{}", USAGE); return 0 }
@@ -31,12 +38,30 @@ pub fn main(verb: &str, args: &[String]) -> i32 {
                 Some(p) => path = Some(PathBuf::from(p)),
                 None => { eprintln!("{}\nplatmon {}: error: --config needs a file", USAGE, verb); return 2 }
             },
+            "--print" => print = true,
             _ => words.push(a.as_str()),
         }
     }
     let usage = |why: &str| { eprintln!("{}\nplatmon {}: error: {}", USAGE, verb, why); 2 };
+    let done = |result: Result<(), String>| match result {
+        Ok(()) => 0,
+        Err(e) => { eprintln!("platmon {} {}: {}", verb, words[0], e); 1 }
+    };
+    if words.first() == Some(&"token") {
+        if words.len() > 1 { // it may be a token someone chose: not repeated
+            return usage("the token is made here, none is taken");
+        }
+        if print && (verb != "set" || path.is_some()) {
+            return usage("--print goes with set token alone");
+        }
+        let installed = path.is_none();
+        return done(if print { print_token() } else { token(verb, &path.unwrap_or_else(installed_config), installed) });
+    }
     if words.first() != Some(&"hub") {
-        return usage(&format!("only hub can be {}, e.g. platmon {} hub", if verb == "get" { "read" } else { verb }, verb));
+        return usage(&format!("only hub and token can be {}, e.g. platmon {} hub", if verb == "get" { "read" } else { verb }, verb));
+    }
+    if print {
+        return usage("--print goes with set token alone");
     }
     let addresses = match config::parse_hubs(&words[1..].join(",")) {
         Ok(a) => a,
@@ -46,24 +71,22 @@ pub fn main(verb: &str, args: &[String]) -> i32 {
         return usage(if verb == "set" { "which address?" } else { "get hub takes no address" });
     }
     let installed = path.is_none();
-    match run(verb, &addresses, &path.unwrap_or_else(installed_config), installed) {
-        Ok(()) => 0,
-        Err(e) => { eprintln!("platmon {} hub: {}", verb, e); 1 }
-    }
+    done(run(verb, &addresses, &path.unwrap_or_else(installed_config), installed))
 }
 
 fn list(addresses: &[IpAddr]) -> String {
     addresses.iter().map(IpAddr::to_string).collect::<Vec<_>>().join(", ")
 }
 
-/// Who can read a service with this bind address and these hubs.
-fn readers(bind: IpAddr, hubs: &[IpAddr]) -> String {
+/// Who can read a service with this bind address, these hubs and a token or none.
+fn readers(bind: IpAddr, hubs: &[IpAddr], token: bool) -> String {
+    let with = if token { ", with its token" } else { "" };
     if bind.is_loopback() {
         "only this device can read it".into()
     } else if hubs.is_empty() {
-        format!("no hub is set and platmon listens on {}: every machine that reaches it can read it", bind)
+        format!("no hub is set and platmon listens on {}: every machine that reaches it can read it{}", bind, with)
     } else {
-        format!("only this device and {} can read it", list(hubs))
+        format!("only this device and {} can read it{}", list(hubs), with)
     }
 }
 
@@ -94,6 +117,23 @@ fn change(verb: &str, bind: IpAddr, hubs: &[IpAddr], addresses: &[IpAddr]) -> Re
     Ok((bind, after))
 }
 
+/// text without the lines that set key in its [http] section.
+fn without_key(text: &str, key: &str) -> String {
+    let mut inside = false;
+    text.split_inclusive('\n').filter(|l| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            inside = t.starts_with("[http]");
+        }
+        !(inside && sets(t, key))
+    }).collect()
+}
+
+/// Whether a line, trimmed, sets key.
+fn sets(line: &str, key: &str) -> bool {
+    !line.starts_with(['[', ';', '#']) && line.split(['=', ':']).next().is_some_and(|k| k.trim_end().eq_ignore_ascii_case(key))
+}
+
 /// text with key = value in its [http] section: the key's line replaced, or a line added after the section's
 /// header (at the end, with the header, without that section). Comments, order and line ends stay.
 fn with_key(text: &str, key: &str, value: &str) -> String {
@@ -106,7 +146,7 @@ fn with_key(text: &str, key: &str, value: &str) -> String {
         if t.starts_with('[') {
             inside = t.starts_with("[http]");
             header = header.or(inside.then_some(i));
-        } else if inside && !t.starts_with([';', '#']) && t.split(['=', ':']).next().is_some_and(|k| k.trim_end().eq_ignore_ascii_case(key)) {
+        } else if inside && sets(t, key) {
             found = found.or(Some(i));
         }
     }
@@ -126,16 +166,27 @@ fn with_key(text: &str, key: &str, value: &str) -> String {
     format!("{}{}{}", text, if text.is_empty() || text.ends_with('\n') { "" } else { eol }, new)
 }
 
-/// The settings a command changes, as the server reads them from path.
-fn read(path: &Path) -> Result<(IpAddr, Vec<IpAddr>, u16), String> {
-    let cfg = config::load(Some(&path.to_string_lossy()), None)?;
-    let bind = cfg.text("http", "bind").parse().map_err(|_| "[http] bind is not an address".to_string())?;
-    Ok((bind, cfg.hubs.clone(), cfg.int("http", "port") as u16))
+/// The settings these commands change, and the port.
+#[derive(Clone, Debug, PartialEq)]
+struct Settings {
+    bind: IpAddr,
+    hubs: Vec<IpAddr>,
+    /// the SHA-256 of the token
+    token: Option<String>,
+    port: u16,
 }
 
-/// Writes bind and hubs to the configuration at path: a new file beside it, which the server must read as meant,
-/// takes its place, so a failure or a power cut leaves the old one.
-fn write(path: &Path, bind: IpAddr, hubs: &[IpAddr]) -> Result<(), String> {
+/// The settings a command changes, as the server reads them from path.
+fn read(path: &Path) -> Result<Settings, String> {
+    let cfg = config::load(Some(&path.to_string_lossy()), None)?;
+    let bind = cfg.text("http", "bind").parse().map_err(|_| "[http] bind is not an address".to_string())?;
+    Ok(Settings { bind, hubs: cfg.hubs.clone(), token: cfg.token.clone(), port: cfg.int("http", "port") as u16 })
+}
+
+/// Writes the configuration at path as edit changes its text, which must give the settings meant (by_hand: what to
+/// write there otherwise): a new file beside it, which the server must read as meant, takes its place, so a
+/// failure or a power cut leaves the old one.
+fn write(path: &Path, meant: &Settings, by_hand: &str, edit: impl Fn(&str) -> String) -> Result<(), String> {
     let path = path.canonicalize().map_err(|e| format!("{}: {}", path.display(), e))?; // a link stays a link
     let denied = |e: std::io::Error| if e.kind() == std::io::ErrorKind::PermissionDenied {
         format!("{}: permission denied; {}", path.display(), if cfg!(windows) { "use a terminal opened with Run as administrator" } else { "run it with sudo" })
@@ -143,7 +194,7 @@ fn write(path: &Path, bind: IpAddr, hubs: &[IpAddr]) -> Result<(), String> {
         format!("{}: {}", path.display(), e)
     };
     let text = std::fs::read_to_string(&path).map_err(denied)?;
-    let text = with_key(&with_key(&text, "hubs", &list(hubs)), "bind", &bind.to_string());
+    let text = edit(&text);
     let meta = std::fs::metadata(&path).map_err(denied)?;
     let new = path.with_file_name(format!(".platmon.ini.{}", std::process::id()));
     let written = (|| {
@@ -159,8 +210,8 @@ fn write(path: &Path, bind: IpAddr, hubs: &[IpAddr]) -> Result<(), String> {
         f.sync_all().map_err(denied)?;
         drop(f);
         match read(&new) {
-            Ok((b, h, _)) if b == bind && h == hubs => std::fs::rename(&new, &path).map_err(denied),
-            _ => Err(format!("{}: could not change it safely; set [http] bind = {} and hubs = {} there by hand", path.display(), bind, list(hubs))),
+            Ok(s) if s == *meant => std::fs::rename(&new, &path).map_err(denied),
+            _ => Err(format!("{}: could not change it safely; set [http] {} there by hand", path.display(), by_hand)),
         }
     })();
     if written.is_err() {
@@ -170,21 +221,23 @@ fn write(path: &Path, bind: IpAddr, hubs: &[IpAddr]) -> Result<(), String> {
 }
 
 fn run(verb: &str, addresses: &[IpAddr], path: &Path, installed: bool) -> Result<(), String> {
-    let (bind, hubs, port) = read(path)?;
+    let old = read(path)?;
+    let (bind, hubs, port, token) = (old.bind, &old.hubs, old.port, old.token.is_some());
     if verb == "get" {
         if hubs.is_empty() {
-            println!("{}", readers(bind, &hubs));
+            println!("{}", readers(bind, hubs, token));
         }
         hubs.iter().for_each(|h| println!("{}", h));
         return Ok(());
     }
     if verb == "unset" && hubs.is_empty() && addresses.is_empty() {
-        println!("Nothing to unset: {}.", readers(bind, &hubs));
+        println!("Nothing to unset: {}.", readers(bind, hubs, token));
         return Ok(());
     }
-    let (new_bind, after) = change(verb, bind, &hubs, addresses)?;
-    write(path, new_bind, &after)?;
-    println!("{}: {}.", path.display(), readers(new_bind, &after));
+    let (new_bind, after) = change(verb, bind, hubs, addresses)?;
+    write(path, &Settings { bind: new_bind, hubs: after.clone(), ..old.clone() }, &format!("bind = {} and hubs = {}", new_bind, list(&after)),
+          |text| with_key(&with_key(text, "hubs", &list(&after)), "bind", &new_bind.to_string()))?;
+    println!("{}: {}.", path.display(), readers(new_bind, &after, token));
     if !installed {
         println!("Restart the service that reads this file.");
         return Ok(());
@@ -193,15 +246,76 @@ fn run(verb: &str, addresses: &[IpAddr], path: &Path, installed: bool) -> Result
     for note in os::firewall(&after, &removed, port) {
         println!("{}", note);
     }
-    if !os::running() {
-        println!("The platmon service is not running; this applies when it starts.");
+    if restart(new_bind, port)? && verb == "set" {
+        println!("Add this device in platmon-hub as http://{}", if new_bind.is_unspecified() { format!("<this device's address>:{}", port) } else { http::shown(&new_bind.to_string(), port) });
+    }
+    Ok(())
+}
+
+/// A new token, 128 bits in hexadecimal, and its SHA-256. Never one someone chose: platmon.ini is open to read, and a
+/// short one could be found from its hash.
+fn new_token() -> Result<(String, String), String> {
+    let mut b = [0u8; 16];
+    if !platform::random_bytes(&mut b) {
+        return Err("the system gives no random numbers".into());
+    }
+    let token: String = b.iter().map(|x| format!("{:02x}", x)).collect();
+    let hash = sha256::hex(token.as_bytes());
+    Ok((token, hash))
+}
+
+fn print_token() -> Result<(), String> {
+    let (token, hash) = new_token()?;
+    println!("The token, not shown again:\n\n  {}\n\nIts line under [http] in platmon.ini; restart the service afterwards:\n\n  token_sha256 = {}", token, hash);
+    Ok(())
+}
+
+/// set, unset and get token on the configuration at path.
+fn token(verb: &str, path: &Path, installed: bool) -> Result<(), String> {
+    let old = read(path)?;
+    if verb == "get" {
+        println!("{}", if old.token.is_some() { "a token is set: every other machine must send it" } else { "no token is set" });
         return Ok(());
     }
+    if verb == "unset" && old.token.is_none() {
+        println!("Nothing to unset: no token is set.");
+        return Ok(());
+    }
+    if verb == "set" {
+        let (token, hash) = new_token()?;
+        write(path, &Settings { token: Some(hash.clone()), ..old.clone() }, &format!("token_sha256 = {}", hash),
+              |text| with_key(text, "token_sha256", &hash))?;
+        // before the restart: it must not be lost when that fails
+        println!("The {}token of this device, not shown again:\n\n  {}\n", if old.token.is_some() { "new " } else { "" }, token);
+        println!("Give it to platmon-hub for this device, or to a browser as the password (any user name).");
+        if old.token.is_some() {
+            println!("The token before it no longer works.");
+        }
+    } else { // the line goes, not only its value: a release that does not know the key refuses the file
+        write(path, &Settings { token: None, ..old.clone() }, "no token_sha256", |text| without_key(text, "token_sha256"))?;
+    }
+    println!("{}: {}.", path.display(), readers(old.bind, &old.hubs, verb == "set"));
+    if verb == "set" && old.bind.is_loopback() {
+        println!("To let another machine read it: platmon set hub <its address>");
+    }
+    if !installed {
+        println!("Restart the service that reads this file.");
+        return Ok(());
+    }
+    restart(old.bind, old.port).map(|_| ())
+}
+
+/// Restarts the installed service and waits until it answers; false when it is not running.
+fn restart(bind: IpAddr, port: u16) -> Result<bool, String> {
+    if !os::running() {
+        println!("The platmon service is not running; this applies when it starts.");
+        return Ok(false);
+    }
     os::restart()?;
-    let health = if new_bind.is_loopback() || new_bind.is_unspecified() {
-        if new_bind.is_ipv4() { Ipv4Addr::LOCALHOST.to_string() } else { Ipv6Addr::LOCALHOST.to_string() }
+    let health = if bind.is_loopback() || bind.is_unspecified() {
+        if bind.is_ipv4() { Ipv4Addr::LOCALHOST.to_string() } else { Ipv6Addr::LOCALHOST.to_string() }
     } else {
-        new_bind.to_string()
+        bind.to_string()
     };
     let deadline = Instant::now() + Duration::from_secs(20);
     while !matches!(http::get_status(&health, port, "/api/stats", Duration::from_secs(4)), Ok(200)) {
@@ -211,10 +325,7 @@ fn run(verb: &str, addresses: &[IpAddr], path: &Path, installed: bool) -> Result
         std::thread::sleep(Duration::from_millis(300));
     }
     println!("The platmon service is restarted and answers.");
-    if verb == "set" {
-        println!("Add this device in platmon-hub as http://{}", if new_bind.is_unspecified() { format!("<this device's address>:{}", port) } else { http::shown(&new_bind.to_string(), port) });
-    }
-    Ok(())
+    Ok(true)
 }
 
 /// Runs a system command in the C locale: its success and what it printed.
@@ -368,6 +479,18 @@ mod tests {
     }
 
     #[test]
+    fn a_new_token_and_its_hash() {
+        let ((a, hash), (b, _)) = (new_token().unwrap(), new_token().unwrap());
+        assert!(a != b && a.len() == 32 && a.bytes().all(|c| c.is_ascii_hexdigit()) && hash == sha256::hex(a.as_bytes()));
+    }
+
+    #[test]
+    fn only_the_keys_line_goes() {
+        let text = "; key = 1\n[core]\nkey = 2\n[http]\nport = 1\nKey: 3\nkey2 = 4\n; key = 5\nkey = 6\n[wifi]\nkey = 7";
+        assert_eq!(without_key(text, "key"), text.replace("Key: 3\n", "").replace("key = 6\n", ""));
+    }
+
+    #[test]
     fn a_file_is_replaced_whole_or_left_alone() {
         let dir = std::env::temp_dir().join(format!("platmon-hub-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -375,9 +498,19 @@ mod tests {
         let shipped = "; comment\n[http]\nenabled = yes\nbind = 127.0.0.1\nport = 9797\nhubs =\n\n[wifi]\ninterval = 5\n";
         std::fs::write(&path, shipped).unwrap();
         run("set", &ips("192.0.2.1,192.0.2.2"), &path, false).unwrap();
-        assert_eq!(read(&path).unwrap(), ("0.0.0.0".parse().unwrap(), ips("192.0.2.1,192.0.2.2"), 9797));
+        assert_eq!(read(&path).unwrap(), Settings { bind: "0.0.0.0".parse().unwrap(), hubs: ips("192.0.2.1,192.0.2.2"), token: None, port: 9797 });
         run("unset", &[], &path, false).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), shipped); // back as it was
+        // a token: another each time, kept by set hub, and its line gone with it
+        token("set", &path, false).unwrap();
+        let first = read(&path).unwrap().token.unwrap();
+        token("set", &path, false).unwrap();
+        run("set", &ips("192.0.2.1"), &path, false).unwrap();
+        let both = read(&path).unwrap();
+        assert!(both.token.as_ref().is_some_and(|t| *t != first) && both.hubs == ips("192.0.2.1"));
+        run("unset", &[], &path, false).unwrap();
+        token("unset", &path, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), shipped);
         // a value continued on the next line would be left half behind
         let odd = "[http]\nbind = 0.0.0.0\nhubs = 192.0.2.1,\n  192.0.2.2\n";
         std::fs::write(&path, odd).unwrap();

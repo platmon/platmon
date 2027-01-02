@@ -11,7 +11,8 @@
 >   address or an SSH tunnel ([how](#reading-a-device-from-another-machine)).
 > - CPU energy (RAPL) needs an opt-in permission step, with a side-channel risk to weigh first
 >   ([CPU energy](#cpu-energy-rapl)).
-> - Expose the unauthenticated API only to trusted networks. The repository ships a Dockerfile, not an
+> - Expose the API only to trusted networks; `sudo platmon set token` makes it ask other machines for a token
+>   ([how](#a-token)). The repository ships a Dockerfile, not an
 >   image: publishing a built image distributes its GPL/LGPL base userland.
 
 platmon runs one collector service on the monitored device. Choose
@@ -221,8 +222,8 @@ per-user access control.
 
 ### Reading a device from another machine
 
-platmon-hub, a browser or the `platmon` command on another machine needs one of these. The API has no
-authentication, so each lets in only the machines that should read it. Hub takes plain `http://` addresses
+platmon-hub, a browser or the `platmon` command on another machine needs one of these. Each lets in only the
+machines that should read the device; [a token](#a-token) can be asked for besides. Hub takes plain `http://` addresses
 without credentials, so a proxy that asks for a password or serves HTTPS only does not work between Hub and
 a device.
 
@@ -261,6 +262,37 @@ bind = 0.0.0.0
 hubs = 192.168.0.10, 192.168.0.11
 ```
 
+#### A token
+
+`platmon set hub` goes by the address. On a network you share, or where another machine may get the Hub's address,
+make the device ask for a token too:
+
+```sh
+sudo platmon set token      # makes a token, shows it once and restarts the service
+platmon get token           # whether one is set
+sudo platmon unset token    # no longer ask for it
+```
+
+Enter it in platmon-hub for this device (a Hub release after 1.3.0; upgrade the Hub first), or in a browser as the
+password, with any user name. Requests from the device itself need none, so the `platmon` command, the tray and a browser
+on the device work as before. The `platmon` command, the tray and the Prometheus exporter cannot send a token yet: they
+cannot read such a device from another machine.
+
+- The token is added to `hubs`, not a replacement: `set token` changes neither `bind`, `hubs` nor the firewall. For
+  machines whose address changes, set `bind = 0.0.0.0` with empty `hubs` by hand and rely on the token alone.
+- `set token` again makes a new one; the old one stops working at once, and Hub misses the device until it has the new one.
+- `platmon.ini` holds the token's SHA-256 only, so a lost token cannot be read back: make a new one. Tokens are always
+  made by the command, since a short one could be found from its hash.
+- It does not encrypt: whoever can read the network's traffic sees the token and the readings. Use a VPN against that.
+- Requests through a reverse proxy or an SSH tunnel that ends on the device come from the device itself, so none is
+  asked; Hub's own page shows its devices to every user of the Hub's computer.
+- Before going back to 1.13.0 or older, run `unset token`: those releases refuse a `platmon.ini` with the key and do
+  not start.
+
+For the Docker container, `platmon-server set token --print` makes a token and the line to put in the checkout's
+`platmon.ini`, and changes nothing:
+`docker compose -f deploy/docker/compose.yaml exec platmon /opt/platmon/platmon-server set token --print`. Restart the container afterwards.
+
 **VPN.** With the device's VPN address as `bind`, only that network reaches the port; the Hub's machine must
 be in it. `platmon` on the device then needs the address too (`platmon <vpn-ip>`). If the VPN is not up yet
 at boot, the service fails to listen and systemd tries again every 5 s until the address is there.
@@ -290,7 +322,7 @@ decides who gets through. See [Host header](../reference/api.md#host-header).
 
 ## Network troubleshooting
 
-The API has **no authentication**; expose it only to trusted networks.
+Without [a token](#a-token) the API has **no authentication**; expose it only to trusted networks.
 By default `[http] bind = 127.0.0.1` listens on port 9797 for this host only (`ss -ltn` shows
 `127.0.0.1:9797`); `bind = 0.0.0.0` listens on all IPv4 interfaces (`0.0.0.0:9797`).
 For IPv6, set `bind = ::` (every IPv6 interface, `[::]:9797`),
@@ -312,7 +344,8 @@ check in this order:
    from any other address: [add the machine](#reading-a-device-from-another-machine). Without it, allow
    inbound TCP only from a trusted subnet (example: `sudo ufw allow from 192.168.1.0/24 to any port 9797
    proto tcp`, replacing the subnet to match your network). Confirm both hosts have a route between them.
-3. **Network isolation:** an access point or switch may isolate clients
+3. **401:** the device asks for [a token](#a-token) and got none, or another one.
+4. **Network isolation:** an access point or switch may isolate clients
    despite a permissive firewall. Check the Wi-Fi/VLAN policy and
    network reachability.
 

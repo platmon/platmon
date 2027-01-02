@@ -11,8 +11,8 @@
 > - Optional groups report their state and reason in `collectors`; sensor values carry their source and
 >   read time.
 
-platmon answers on port 9797 (`[http]` in `platmon.ini`). There is no authentication: run it on trusted
-networks only. Every answer of `/api/stats`, `/api/status`, `/api/observations`, `/api/history`, `/api/samples`, `/api/observation-samples` and `/text`
+platmon answers on port 9797 (`[http]` in `platmon.ini`). Without a token set there is no authentication: run
+it on trusted networks only ([Authorization](#authorization)). Every answer of `/api/stats`, `/api/status`, `/api/observations`, `/api/history`, `/api/samples`, `/api/observation-samples` and `/text`
 carries `Cache-Control: no-store`. Requests are HTTP/1.x `GET` (`METHOD PATH VERSION`), answered as HTTP/1.0;
 a request without a version (HTTP/0.9) answers 400 and another version 505.
 
@@ -60,11 +60,25 @@ Names compare without case and without a final dot; the host name is the one `sy
 compared whole (a device named `orin` does not answer to `orin.lan` unless it is listed). `hosts = *`
 accepts every name.
 
-The check exists because the API has no authentication: without it, a web page on another site could
+The check exists because the API needs no authentication by default: without it, a web page on another site could
 point a name of its own at the device's address and read the API from a visitor's browser (DNS rebinding).
 A browser sends the name it was given, so a name nobody configured cannot be used for that. Requests by
 address are not affected, and neither are the `platmon` command and platmon-hub when they are given an
 address or the device's host name.
+
+### Authorization
+
+With a token set ([`platmon set token`](../guides/deployment.md#a-token)), a request from another machine must carry it,
+on every path, the web page included:
+
+| `Authorization` | For |
+| --- | --- |
+| `Bearer <token>` | programs: platmon-hub, `curl -H` |
+| `Basic <base64 of user:token>` | browsers and `curl -u`; any user name, or none |
+
+Without it, or with a wrong one, the answer is `401 Unauthorized` with `WWW-Authenticate: Basic realm="platmon"`. A
+request from the device itself (a loopback address, or the address it asked) needs none. The `Host` check comes first.
+Without a token set the header is ignored, as in releases up to 1.13.0.
 
 ## `/api/stats`
 

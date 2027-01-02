@@ -194,7 +194,11 @@ pub fn get_json(netloc: &str, path: &str) -> Result<Value, Error> {
 pub fn explain(addr: &str, e: &Error, windows: bool) -> String {
     let reason = match e {
         Error::Http(code, why) => {
-            let hint = if *code == 503 { "\n  it has no current data yet, or collection keeps failing; check the service log" } else { "" };
+            let hint = match *code {
+                503 => "\n  it has no current data yet, or collection keeps failing; check the service log",
+                401 => "\n  it asks other machines for its token, which this program cannot send yet: read it in a browser or in platmon-hub",
+                _ => "",
+            };
             return format!("platmon at {} answered {} {}{}", addr, code, why, hint);
         }
         Error::Failed(r) | Error::Fatal(r) => r,
@@ -234,6 +238,7 @@ mod tests {
         assert!(win.contains("sc.exe query platmon") && win.contains("source platmon") && !win.contains("systemctl"));
         assert!(explain("localhost:9797", &e, false).contains("systemctl status platmon"));
         assert!(explain("10.0.0.2:9797", &e, false).starts_with("cannot reach platmon at 10.0.0.2:9797 ([WinError 10061] refused)"));
+        assert!(explain("h:1", &Error::Http(401, "Unauthorized".into()), false).starts_with("platmon at h:1 answered 401 Unauthorized\n  it asks other machines for its token"));
         assert_eq!(explain("h:1", &Error::Http(404, "Not Found".into()), false), "platmon at h:1 answered 404 Not Found");
     }
 
