@@ -210,12 +210,16 @@ platmon-tray --no-autostart      # remove that login entry
     the window ends it; if it cannot read the service, the window stays open with the reason);
   - **Check for updates**, which asks GitHub for the latest release and says whether it is newer than this
     tray's version, offering its page. It downloads and installs nothing;
-  - **Exit**, which ends the tray only: the service goes on, and the tray is back at the next login where it
-    starts at login.
+  - **Exit and stop the service**, which ends the tray and stops this device's installed platmon service.
+    Windows asks for administrator rights; after a No only the tray ends. While the service is stopped, the
+    web page, the command and platmon-hub cannot read this device. It starts again with Windows, and the tray
+    at the next login; `sc.exe start platmon` in an administrator shell starts it sooner. For another device,
+    or when no installed service runs, the item is **Exit** and ends the tray only.
 
   Linux has no menu.
 - **Requests:** `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s (about
-  0.22 requests/s); read-only, it never controls the service. Several hosts belong in platmon-hub.
+  0.22 requests/s); read-only. Only the Windows menu's exit item
+  controls the service, and only this device's. Several hosts belong in platmon-hub.
   Nothing goes to the internet by itself: only **Check for updates**, when chosen, sends one request to
   `api.github.com`, with no version or device data (GitHub sees the address it comes from).
 
@@ -232,7 +236,7 @@ login (HKLM `Run`); uninstalling closes it and removes that. A silent installati
 from the next login on only; a silent upgrade closes a running tray and starts it again. One tray runs per host: starting
 it again replaces the one running. From the zip it starts only when
 run, or at your login after `platmon-tray --autostart` (HKCU `Run`; `--no-autostart` removes it, not the
-installer's entry). **Exit** in its menu ends it; Settings > Apps > Startup turns the login start off.
+installer's entry). The menu's exit item ends it and stops the service; Settings > Apps > Startup turns the login start off.
 
 ## HTTP and plain-text access
 

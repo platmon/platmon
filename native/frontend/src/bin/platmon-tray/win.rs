@@ -3,7 +3,7 @@
 //! message-only window (HWND_MESSAGE): those never get broadcasts, and TaskbarCreated (Explorer restarted, or
 //! started after the tray at login) is one; the icon is added again then. A left click or Enter opens the web
 //! page; a right click shows the menu: the web page, the platmon command in a terminal, a check for a newer release
-//! (update.rs), and Exit. --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
+//! (update.rs), and Exit, which stops this device's installed service too. --autostart writes the user's Run value (the MSI's machine-wide one is separate). One tray per host and
 //! session: a new one takes the place of the one running (the installer starts the version it installed).
 use crate::{Level, Shown, TIP_UNITS};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -14,13 +14,16 @@ use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PA
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Recovery::{RegisterApplicationRestart, RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT};
 use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+use windows_sys::Win32::System::Services::{CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+                                            SERVICE_QUERY_STATUS, SERVICE_STATUS, SERVICE_STOPPED, SERVICE_STOP_PENDING};
+use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
                                     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4};
 use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
                                                   DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW,
                                                   GetSystemMetrics, IsWindow, LoadIconW, MessageBoxW, PostMessageW, PostQuitMessage,
-                                                  RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem,
+                                                  RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, SW_HIDE,
                                                   TrackPopupMenu, HICON, ICONINFO, IDI_ERROR, IDI_INFORMATION, IDI_QUESTION,
                                                   IDI_WARNING, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
                                                   MB_YESNO, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, SW_SHOWNORMAL, TPM_NONOTIFY,
@@ -38,6 +41,8 @@ const OPEN: usize = 1;
 const TERMINAL: usize = 2;
 const UPDATE: usize = 3;
 const EXIT: usize = 4;
+/// The installed service's name (package_msi.py, install-service.cmd).
+const SERVICE: &str = "platmon";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
@@ -67,14 +72,15 @@ pub fn attach_console() {
 }
 
 pub fn open(url: &str) {
-    shell_open(url, "");
+    shell_execute("open", url, "", SW_SHOWNORMAL);
 }
 
-/// Opens a file or an address as Explorer does; a console program gets a window of its own, the user's default terminal.
-fn shell_open(file: &str, parameters: &str) {
-    let (verb, file, parameters) = (wide("open"), wide(file), wide(parameters));
+/// Opens a file or an address as Explorer does ("runas": as administrator, after Windows has asked the user); a
+/// console program gets a window of its own, the user's default terminal.
+fn shell_execute(verb: &str, file: &str, parameters: &str, show: i32) {
+    let (verb, file, parameters) = (wide(verb), wide(file), wide(parameters));
     // SAFETY: NUL-terminated strings that outlive the call.
-    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), parameters.as_ptr(), std::ptr::null(), SW_SHOWNORMAL) };
+    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), parameters.as_ptr(), std::ptr::null(), show) };
 }
 
 /// cmd.exe's parameters to run command for addr: its window closes with the command (Ctrl+C), but waits for a key
@@ -87,7 +93,31 @@ fn terminal_parameters(command: &std::path::Path, addr: &str) -> String {
 fn open_terminal(addr: &str) {
     let Ok(tray) = std::env::current_exe() else { return };
     let cmd = std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
-    shell_open(&cmd, &terminal_parameters(&tray.with_file_name("platmon.exe"), addr));
+    shell_execute("open", &cmd, &terminal_parameters(&tray.with_file_name("platmon.exe"), addr), SW_SHOWNORMAL);
+}
+
+/// Whether the service the installer or install-service.cmd made is there and not stopped; any user may ask.
+fn service_running(name: &str) -> bool {
+    // SAFETY: NUL-terminated strings; each handle is closed once, after its last use.
+    unsafe {
+        let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if manager.is_null() { return false }
+        let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_QUERY_STATUS);
+        let mut status = SERVICE_STATUS::default();
+        let known = !service.is_null() && QueryServiceStatus(service, &mut status) != 0;
+        if !service.is_null() { CloseServiceHandle(service); }
+        CloseServiceHandle(manager);
+        known && !matches!(status.dwCurrentState, SERVICE_STOPPED | SERVICE_STOP_PENDING)
+    }
+}
+
+/// Stops the service with Windows's own sc.exe as administrator. It starts again with Windows.
+fn stop_service() {
+    let mut buf = [0u16; 260];
+    // SAFETY: the buffer's length is given. Not %SystemRoot%: what runs as administrator is not taken from the environment.
+    let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() { return }
+    shell_execute("runas", &format!(r"{}\sc.exe", String::from_utf16_lossy(&buf[..n])), &format!("stop {}", SERVICE), SW_HIDE);
 }
 
 /// Some(command): HKCU\...\Run\platmon-tray = command; None: that value removed.
@@ -173,7 +203,8 @@ unsafe fn menu(hwnd: HWND) {
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(menu, if checking { MF_STRING | MF_GRAYED } else { MF_STRING }, UPDATE, wide("Check for updates").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-    AppendMenuW(menu, MF_STRING, EXIT, wide("Exit").as_ptr());
+    let stops = ADDR.get().is_some_and(|a| crate::local(a)) && service_running(SERVICE); // another device's goes on
+    AppendMenuW(menu, MF_STRING, EXIT, wide(if stops { "Exit and stop the service" } else { "Exit" }).as_ptr());
     SetMenuDefaultItem(menu, OPEN as u32, 0); // what a click does
     let mut at = POINT { x: 0, y: 0 };
     GetCursorPos(&mut at);
@@ -185,7 +216,10 @@ unsafe fn menu(hwnd: HWND) {
         OPEN => if let Some(url) = URL.get() { open(url) },
         TERMINAL => if let Some(addr) = ADDR.get() { open_terminal(addr) },
         UPDATE => check_for_updates(),
-        EXIT => { DestroyWindow(hwnd); } // WM_DESTROY removes the icon and ends the program; the service goes on
+        EXIT => {
+            if stops { stop_service() } // returns once the user has answered Windows's question; after a No only the tray ends
+            DestroyWindow(hwnd); // WM_DESTROY removes the icon and ends the program
+        }
         _ => {}
     }
 }
@@ -321,6 +355,12 @@ pub fn run(addr: &str) -> ! {
 mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;
+
+    #[test]
+    fn a_service_runs_or_does_not() {
+        assert!(service_running("RpcSs")); // always there
+        assert!(!service_running("platmon-no-such-service"));
+    }
 
     /// cmd.exe itself runs the line: a folder with a blank and an ampersand, and the pause only after a failure.
     #[test]

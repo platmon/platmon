@@ -35,7 +35,7 @@
   an edited platmon.ini; the older package is refused (1603); removal leaves platmon.ini only. The tray:
   a silent installation starts none, a silent upgrade starts the running one again, a removal closes it, an
   installation with a UI starts it, and a second start replaces the first; its menu opens the command in a
-  terminal and ends it. Skipped as the scripts are.
+  terminal, and ends it and stops the service. Skipped as the scripts are.
 The INI files serve and the service read (platmon-smoke.ini, platmon-service.ini, in the current directory)
 and the zip's folders are removed after each part, whatever its result."""
 import json
@@ -597,12 +597,15 @@ def msi_installer(binary, check, sc):
             parent = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}')"
                                      ".ParentProcessId"], capture_output=True, text=True).stdout.strip()  # its terminal's cmd.exe
             subprocess.run(["taskkill.exe", "/f", "/t", "/pid", parent or str(pid)], capture_output=True)
-        items = tray_menu("Exit")
+        items = tray_menu("Exit and stop the service")
         deadline = time.monotonic() + TIMEOUT
-        while trays() and time.monotonic() < deadline:
+        while (trays() or "STOPPED" not in sc("query", "platmon").stdout) and time.monotonic() < deadline:
             time.sleep(0.5)
-        check("tray menu: Exit ends the tray, not the service", items == ["Open in browser", "Open in terminal", "",
-              "Check for updates", "", "Exit"] and not trays() and (ready(port) or {}).get("ready") is True, f"{items} {trays()}")
+        state = sc("query", "platmon").stdout
+        check("tray menu: Exit ends the tray and stops the service", items == ["Open in browser", "Open in terminal", "",
+              "Check for updates", "", "Exit and stop the service"] and not trays() and "STOPPED" in state, f"{items} {trays()} {state}")
+        sc("start", "platmon")
+        ready(port)
         subprocess.Popen([str(dest / "platmon-tray.exe")])
         second = one_tray()
         time.sleep(3)

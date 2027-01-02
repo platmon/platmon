@@ -407,7 +407,7 @@ data (the web page, the `platmon` command, the tray) is a frontend, in one packa
 
 | Decision | Choice | Why |
 | --- | --- | --- |
-| Shows | A state icon (ok, warning, critical, not reachable), a tooltip, a click opens the web page | The web page's attention list in one icon; no menu on Linux (dbusmenu is most of the D-Bus work); on Windows, since 2027-01-01, one with **Check for updates**, and since 2027-01-02 **Open in browser**, **Open in terminal** and **Exit** |
+| Shows | A state icon (ok, warning, critical, not reachable), a tooltip, a click opens the web page | The web page's attention list in one icon; no menu on Linux (dbusmenu is most of the D-Bus work); on Windows, since 2027-01-01, one with **Check for updates**, and since 2027-01-02 **Open in browser**, **Open in terminal** and **Exit and stop the service** (owner's choice; through `sc.exe` as administrator, this device only) |
 | Updates | Asked for in the Windows menu only: one request to GitHub's API through WinHTTP when chosen, the release page offered | platmon sends nothing to the internet by itself (owner, 2027-01-01), so no periodic check and no notification; the MSI has no package manager to bring new versions, APT does |
 | State | Not reachable when the service does not answer or is `stale`/`starting`; critical or warning from `attention()`, warning also when `degraded` | The same levels as the web page and the command |
 | Tooltip | When ok `CPU 23% · RAM 41% · 52°C`; otherwise up to three attention entries, critical first | Fits Windows's 128 characters |
@@ -416,7 +416,7 @@ data (the web page, the `platmon` command, the tray) is a frontend, in one packa
 | Windows | `Shell_NotifyIcon` through `windows-sys`, platmon's icon drawn at the small-icon size (`CreateIconIndirect`; the system's stock icons until 2026-12-16, now only if it cannot be made) | Only two more `windows-sys` features; drawn in code (`icon.rs`), no image files or decoder |
 | Start | Linux: off, `platmon-tray --autostart` writes `~/.config/autostart`; Windows: on, the MSI's `Registry` table under HKLM `Run`, and since 2026-12-30 also as a double-clicked MSI finishes (`StartTray`, through Explorer; not with `/qn`) | `platmon-frontend` is recommended by `platmon`, so Jetson's and Pi OS's desktops would start it unasked; the MSI has no dialogs to ask in, and an icon only from the next login on looked like a failed installation |
 | Poll rate | `/api/status` and `/api/stats` every 10 s, `/api/observations` every 60 s | About 0.03 percentage points of a core on the server (0.6–1.5 ms per request); measured on the Orin's desktop before release |
-| Scope | Read-only, this host | The HTTP frontend is read-only GET; several hosts belong with platmon-hub |
+| Scope | Read-only (but for the Windows exit item), this host | The HTTP frontend is read-only GET; several hosts belong with platmon-hub |
 
 Desktop support: KDE, XFCE and Cinnamon show StatusNotifierItem icons as installed; Ubuntu's GNOME ships the
 AppIndicator extension; plain GNOME (Debian) needs the user to install that extension. Whether a click

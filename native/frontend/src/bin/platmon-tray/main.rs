@@ -1,5 +1,5 @@
 //! platmon-tray: a platmon service's state as a tray icon, this device's by default (docs/guides/interfaces.md,
-//! Tray). Read-only: it asks the HTTP API, never controls the service.
+//! Tray). It only reads the HTTP API; on Windows its menu's Exit also stops this device's service.
 //!
 //!   platmon-tray [host[:port]] [--autostart | --no-autostart] [--version] [--help]   (default localhost:9797)
 //!
@@ -8,7 +8,7 @@
 //! does not answer or is stale or starting; critical or warning from attention(), warning also when degraded.
 //! A click opens the web page. Linux: a StatusNotifierItem over D-Bus (sni.rs, dbus.rs); Windows: a
 //! notification-area icon (win.rs), whose menu can also open the command in a terminal, ask GitHub for a newer
-//! release (update.rs) and end the tray.
+//! release (update.rs) and end the tray with the service.
 //!
 //! Exit codes: 0 --help, --version, --autostart and --no-autostart done; 1 a failure (no session bus, the bus
 //! lost, the window or the autostart entry not written); 2 a usage error; 3 (Linux) no StatusNotifierWatcher on
@@ -41,7 +41,7 @@ const USAGE: &str = "usage: platmon-tray [-h] [--version] [--autostart | --no-au
 const HELP: &str = "
 A platmon service's state as a tray icon: ok, warning, critical or not reachable,
 with the readings or what needs attention as its tooltip; a click opens the web
-page. Read-only.
+page.
 
 positional arguments:
   host            host[:port], default localhost:9797
